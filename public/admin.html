@@ -44,7 +44,8 @@
     <form class="card hidden" id="login" style="max-width:420px;margin:40px auto">
       <h2>Admin login</h2>
       <label class="field" for="pw">Password</label>
-      <input type="password" id="pw" autocomplete="current-password" />
+      <input type="password" id="pw" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" />
+      <label class="check"><input type="checkbox" id="showPw" /> <span>Show password</span></label>
       <div class="err" id="loginErr"></div>
       <button class="btn">Log in</button>
     </form>
@@ -151,6 +152,7 @@
       try { await api('/api/admin/login', { password: $('pw').value }); $('pw').value = ''; showApp(); }
       catch (ex) { $('loginErr').textContent = ex.message; }
     });
+    $('showPw').onchange = (e) => ($('pw').type = e.target.checked ? 'text' : 'password');
     $('logout').onclick = async () => { await api('/api/admin/logout', {}); showLogin(); };
 
     document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {

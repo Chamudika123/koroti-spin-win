@@ -6,11 +6,15 @@ const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 
 const PORT = process.env.PORT || 3000;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'koroti-admin';
+// Trim spaces/newlines and stray wrapping quotes that often sneak in when pasting into a hosting dashboard
+const cleanSecret = (v) => String(v || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+const ADMIN_PASSWORD = cleanSecret(process.env.ADMIN_PASSWORD) || 'koroti-admin';
 const DB_FILE = process.env.DB_FILE || path.join(__dirname, 'koroti.db');
 
-if (!process.env.ADMIN_PASSWORD) {
+if (!cleanSecret(process.env.ADMIN_PASSWORD)) {
   console.warn('WARNING: ADMIN_PASSWORD not set. Using default "koroti-admin". Set it before going live!');
+} else {
+  console.log(`ADMIN_PASSWORD is set (${ADMIN_PASSWORD.length} characters).`);
 }
 
 // ---------- Database ----------
@@ -246,9 +250,12 @@ function requireAdmin(req, res, next) {
   next();
 }
 app.post('/api/admin/login', (req, res) => {
-  const a = Buffer.from(String(req.body.password || ''));
+  const a = Buffer.from(String(req.body.password || '').trim());
   const b = Buffer.from(ADMIN_PASSWORD);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Wrong password' });
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    console.warn(`Admin login failed at ${new Date().toISOString()}`);
+    return res.status(401).json({ error: 'Wrong password' });
+  }
   const t = crypto.randomBytes(24).toString('hex');
   adminTokens.set(t, Date.now() + 12 * 3600e3);
   setCookie(res, 'kr_admin', t, 12 * 3600);
