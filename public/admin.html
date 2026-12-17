@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Ko roti Admin</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .wrap { max-width: 1100px; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tabs button { background: var(--card); border: 1px solid var(--line); color: var(--text); padding: 10px 16px; border-radius: 12px; cursor: pointer; font: inherit; font-weight: 600; }
+    .tabs button.on { background: linear-gradient(90deg, var(--brand), var(--brand2)); color: #1a1205; border-color: transparent; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+    .kpi b { display: block; font-size: 30px; }
+    .kpi span { color: var(--muted); font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+    .tbl { overflow-x: auto; }
+    td input[type=text], td input[type=number] { padding: 8px 10px; font-size: 14px; }
+    td input[type=color] { width: 42px; height: 36px; border: 0; background: none; padding: 0; cursor: pointer; }
+    .bar { height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; display: flex; }
+    .bar i { display: block; height: 100%; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .row > * { flex: 1; }
+    .total { font-weight: 700; }
+    .total.bad { color: var(--err); }
+    .total.good { color: var(--ok); }
+    .dist { display: flex; height: 12px; border-radius: 6px; overflow: hidden; min-width: 160px; }
+    .dist i { display: block; height: 100%; }
+    .switch { display: flex; align-items: center; gap: 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="brand" style="text-align:left;display:flex;justify-content:space-between;align-items:center">
+      <div><div class="logo" style="font-size:32px"><span>Ko roti</span></div><div class="tag">Spin &amp; Win admin</div></div>
+      <button class="btn ghost sm hidden" id="logout">Log out</button>
+    </header>
+
+    <!-- Login -->
+    <form class="card hidden" id="login" style="max-width:420px;margin:40px auto">
+      <h2>Admin login</h2>
+      <label class="field" for="pw">Password</label>
+      <input type="password" id="pw" autocomplete="current-password" />
+      <div class="err" id="loginErr"></div>
+      <button class="btn">Log in</button>
+    </form>
+
+    <div id="app" class="hidden">
+      <div class="tabs">
+        <button data-tab="dash" class="on">Dashboard</button>
+        <button data-tab="gifts">Gifts &amp; winning %</button>
+        <button data-tab="customers">Customers</button>
+        <button data-tab="redeem">Redeem voucher</button>
+        <button data-tab="survey">Survey questions</button>
+      </div>
+
+      <!-- Dashboard -->
+      <section data-pane="dash">
+        <div class="kpis" id="kpis"></div>
+        <div class="card" style="margin-top:16px">
+          <div class="row" style="justify-content:space-between"><h3 style="flex:0 0 auto">Campaign status</h3>
+            <label class="switch" style="flex:0 0 auto"><input type="checkbox" id="openToggle" style="width:20px;height:20px;accent-color:var(--brand)" /> <span id="openLabel">Open</span></label>
+          </div>
+          <p class="muted" style="margin:0">When closed, customers can't do the survey or spin. Already-issued vouchers still work.</p>
+        </div>
+        <div class="card">
+          <h3>Survey results (1 = strongly disagree, 5 = strongly agree)</h3>
+          <div class="tbl"><table id="surveyTbl"></table></div>
+        </div>
+      </section>
+
+      <!-- Gifts -->
+      <section data-pane="gifts" class="hidden">
+        <div class="card">
+          <h3>Wheel gifts</h3>
+          <p class="muted" style="margin-top:0">Set the 6 gifts on the wheel and the chance of winning each one. Active gifts' winning % must add up to 100. Leave <b>Stock</b> empty for unlimited; when a gift's stock hits 0 it stops being drawn and the others share its chance.</p>
+          <div class="bar" id="oddsBar" style="margin:12px 0"></div>
+          <div class="tbl"><table>
+            <thead><tr><th>#</th><th>Colour</th><th>Gift name (on wheel)</th><th>Description</th><th>Win %</th><th>Stock left</th><th>Valid days</th><th>Active</th><th>Issued / Redeemed</th></tr></thead>
+            <tbody id="giftRows"></tbody>
+          </table></div>
+          <div class="row" style="margin-top:14px">
+            <div>Total: <span class="total" id="total"></span></div>
+            <button class="btn sm" id="saveGifts" style="flex:0 0 auto">Save gifts</button>
+          </div>
+          <div class="err" id="giftErr"></div>
+        </div>
+      </section>
+
+      <!-- Customers -->
+      <section data-pane="customers" class="hidden">
+        <div class="card">
+          <div class="row">
+            <input type="text" id="search" placeholder="Search phone, name or voucher code" />
+            <select id="bmonth" style="flex:0 0 200px">
+              <option value="">All birthdays</option>
+            </select>
+            <a class="btn sm" href="/api/admin/customers.csv" style="flex:0 0 auto;text-decoration:none">⬇ Export CSV</a>
+          </div>
+          <p class="muted" id="custCount" style="font-size:13px"></p>
+          <div class="tbl"><table>
+            <thead><tr><th>Name</th><th>Phone</th><th>Birthday</th><th>SMS OK</th><th>Gift</th><th>Voucher</th><th>Status</th><th>Joined</th></tr></thead>
+            <tbody id="custRows"></tbody>
+          </table></div>
+        </div>
+      </section>
+
+      <!-- Redeem -->
+      <section data-pane="redeem" class="hidden">
+        <form class="card" id="redeemForm" style="max-width:480px">
+          <h3>Redeem a voucher at the counter</h3>
+          <label class="field" for="rcode">Voucher code</label>
+          <input type="text" id="rcode" placeholder="KR-XXXXXX" style="text-transform:uppercase;font-family:ui-monospace,monospace;letter-spacing:2px" />
+          <div class="err" id="redeemMsg"></div>
+          <button class="btn">Mark as redeemed</button>
+        </form>
+      </section>
+
+      <!-- Survey questions -->
+      <section data-pane="survey" class="hidden">
+        <div class="card">
+          <h3>Survey questions (5-point Likert scale)</h3>
+          <p class="muted" style="margin-top:0">One statement per line. Customers rate each from Strongly disagree to Strongly agree. Changing questions keeps old answers; the dashboard shows results for the current questions.</p>
+          <textarea id="qText" rows="8"></textarea>
+          <div class="err" id="qMsg"></div>
+          <button class="btn sm" id="saveQ" style="margin-top:10px">Save questions</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    async function api(url, body, method) {
+      const res = await fetch(url, { method: method || (body ? 'POST' : 'GET'), headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && !url.endsWith('/login')) { showLogin(); throw new Error('Please log in'); }
+      if (!res.ok) throw new Error(data.error || 'Error');
+      return data;
+    }
+    function showLogin() { $('login').classList.remove('hidden'); $('app').classList.add('hidden'); $('logout').classList.add('hidden'); }
+    function showApp() { $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('logout').classList.remove('hidden'); loadAll(); }
+
+    $('login').addEventListener('submit', async (e) => {
+      e.preventDefault(); $('loginErr').textContent = '';
+      try { await api('/api/admin/login', { password: $('pw').value }); $('pw').value = ''; showApp(); }
+      catch (ex) { $('loginErr').textContent = ex.message; }
+    });
+    $('logout').onclick = async () => { await api('/api/admin/logout', {}); showLogin(); };
+
+    document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
+      document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+      document.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== b.dataset.tab));
+      if (b.dataset.tab === 'customers') loadCustomers();
+      if (b.dataset.tab === 'dash') loadStats();
+    });
+
+    // ---- Dashboard
+    const likertColors = ['#ef4444', '#f97316', '#a3a3a3', '#84cc16', '#22c55e'];
+    async function loadStats() {
+      const s = await api('/api/admin/stats');
+      const conv = s.surveys ? Math.round((s.customers / s.surveys) * 100) : 0;
+      $('kpis').innerHTML = [
+        ['Surveys completed', s.surveys], ['Wheel spins', s.spins], ['Customers captured', s.customers],
+        ['Survey → contact', conv + '%'], ['Vouchers redeemed', s.redeemed], ['Birthdays this month', s.birthdaysThisMonth],
+      ].map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
+      $('surveyTbl').innerHTML = '<thead><tr><th>Question</th><th>Avg</th><th>Responses</th><th>Distribution</th></tr></thead><tbody>' +
+        s.survey.map((q) => {
+          const t = q.dist.reduce((a, b) => a + b, 0) || 1;
+          return `<tr><td>${esc(q.question)}</td><td><b>${q.avg ?? '–'}</b></td><td>${q.n}</td><td><div class="dist">${q.dist.map((d, i) => `<i title="${i + 1}: ${d}" style="width:${(d / t) * 100}%;background:${likertColors[i]}"></i>`).join('')}</div></td></tr>`;
+        }).join('') + '</tbody>';
+    }
+    $('openToggle').onchange = async (e) => {
+      await api('/api/admin/settings', { campaignOpen: e.target.checked }, 'PUT');
+      $('openLabel').textContent = e.target.checked ? 'Open' : 'Closed';
+    };
+
+    // ---- Gifts
+    let gifts = [];
+    function renderGifts() {
+      $('giftRows').innerHTML = gifts.map((g, i) => `
+        <tr data-i="${i}">
+          <td>${i + 1}</td>
+          <td><input type="color" data-k="color" value="${esc(g.color)}" /></td>
+          <td><input type="text" data-k="label" value="${esc(g.label)}" maxlength="24" /></td>
+          <td><input type="text" data-k="description" value="${esc(g.description)}" maxlength="140" /></td>
+          <td style="width:90px"><input type="number" data-k="probability" value="${g.probability}" min="0" max="100" step="0.1" /></td>
+          <td style="width:100px"><input type="number" data-k="stock" value="${g.stock ?? ''}" min="0" placeholder="∞" /></td>
+          <td style="width:90px"><input type="number" data-k="valid_days" value="${g.valid_days}" min="1" /></td>
+          <td><input type="checkbox" data-k="active" ${g.active ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--brand)" /></td>
+          <td>${g.issued} / ${g.redeemed}</td>
+        </tr>`).join('');
+      $('giftRows').querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => {
+        const g = gifts[inp.closest('tr').dataset.i];
+        const k = inp.dataset.k;
+        g[k] = inp.type === 'checkbox' ? inp.checked : inp.value;
+        updateTotal();
+      }));
+      updateTotal();
+    }
+    function updateTotal() {
+      const total = gifts.filter((g) => g.active).reduce((s, g) => s + Number(g.probability || 0), 0);
+      const t = Math.round(total * 100) / 100;
+      $('total').textContent = t + '%' + (Math.abs(t - 100) > 0.01 ? ' (must be 100%)' : ' ✓');
+      $('total').className = 'total ' + (Math.abs(t - 100) > 0.01 ? 'bad' : 'good');
+      $('oddsBar').innerHTML = gifts.filter((g) => g.active).map((g) => `<i title="${esc(g.label)}: ${g.probability}%" style="width:${g.probability}%;background:${esc(g.color)}"></i>`).join('');
+    }
+    $('saveGifts').onclick = async () => {
+      $('giftErr').textContent = '';
+      try {
+        await api('/api/admin/prizes', { prizes: gifts }, 'PUT');
+        $('giftErr').innerHTML = '<span class="ok">Saved ✓ The wheel is updated.</span>';
+        loadGifts();
+      } catch (e) { $('giftErr').textContent = e.message; }
+    };
+    async function loadGifts() {
+      const r = await api('/api/admin/prizes');
+      gifts = r.prizes.map((p) => ({ ...p, active: !!p.active }));
+      renderGifts();
+      $('openToggle').checked = r.campaignOpen; $('openLabel').textContent = r.campaignOpen ? 'Open' : 'Closed';
+      $('qText').value = r.questions.join('\n');
+    }
+
+    // ---- Customers
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    months.forEach((m, i) => $('bmonth').insertAdjacentHTML('beforeend', `<option value="${String(i + 1).padStart(2, '0')}">Born in ${m}</option>`));
+    let t;
+    $('search').oninput = () => { clearTimeout(t); t = setTimeout(loadCustomers, 250); };
+    $('bmonth').onchange = loadCustomers;
+    async function loadCustomers() {
+      const rows = await api(`/api/admin/customers?q=${encodeURIComponent($('search').value)}&birthMonth=${$('bmonth').value}`);
+      $('custCount').textContent = `${rows.length} customer${rows.length === 1 ? '' : 's'}${rows.length === 500 ? ' (showing first 500, export CSV for all)' : ''}`;
+      const today = new Date().toISOString().slice(0, 10);
+      $('custRows').innerHTML = rows.map((r) => `<tr>
+        <td>${esc(r.name) || '<span class="muted">–</span>'}</td><td>${esc(r.phone)}</td><td>${esc(r.birthday)}</td>
+        <td>${r.marketing_consent ? '✓' : '–'}</td><td>${esc(r.prize_label)}</td><td style="font-family:monospace">${esc(r.code)}</td>
+        <td>${r.redeemed_at ? '<span class="badge green">Redeemed</span>' : r.expires_at < today ? '<span class="badge red">Expired</span>' : '<span class="badge">Unused</span>'}</td>
+        <td>${esc(r.created_at.slice(0, 10))}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No customers yet.</td></tr>';
+    }
+
+    // ---- Redeem
+    $('redeemForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const m = $('redeemMsg'); m.textContent = '';
+      try { const r = await api('/api/admin/redeem', { code: $('rcode').value }); m.innerHTML = `<span class="ok">✓ Redeemed: ${esc(r.prize)}</span>`; $('rcode').value = ''; }
+      catch (ex) { m.textContent = ex.message; }
+    });
+
+    // ---- Survey questions
+    $('saveQ').onclick = async () => {
+      $('qMsg').textContent = '';
+      try { await api('/api/admin/settings', { questions: $('qText').value.split('\n') }, 'PUT'); $('qMsg').innerHTML = '<span class="ok">Saved ✓</span>'; }
+      catch (e) { $('qMsg').textContent = e.message; }
+    };
+
+    function loadAll() { loadStats(); loadGifts(); }
+    api('/api/admin/prizes').then(showApp).catch(() => showLogin());
+  </script>
+</body>
+</html>

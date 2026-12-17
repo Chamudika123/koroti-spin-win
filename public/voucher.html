@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Your Ko roti Gift Voucher</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="brand">
+      <div class="logo"><span>Ko roti</span></div>
+      <div class="tag">Drone Show Spin &amp; Win</div>
+      <div class="steps"><b class="on"></b><b class="on"></b><b class="on"></b></div>
+    </header>
+
+    <div class="card">
+      <div class="voucher" id="v">
+        <p class="muted">Loading your voucher…</p>
+      </div>
+      <p class="muted center" style="font-size:14px">📸 Take a screenshot or bookmark this page. Show this code at the Ko roti counter to redeem your gift.</p>
+    </div>
+
+    <div class="card center">
+      <h3>See you at the Drone Show! 🚁✨</h3>
+      <p class="muted" style="margin:0">Watch out for a birthday surprise from Ko roti.</p>
+    </div>
+    <footer>© Ko roti · One voucher per customer. Cannot be exchanged for cash.</footer>
+  </div>
+  <script src="/common.js"></script>
+  <script>
+    const code = decodeURIComponent(location.pathname.split('/').pop());
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    api('/api/voucher/' + encodeURIComponent(code)).then((v) => {
+      const expired = v.expires_at < new Date().toISOString().slice(0, 10);
+      const status = v.redeemed_at ? '<span class="badge red">Redeemed</span>' : expired ? '<span class="badge red">Expired</span>' : '<span class="badge green">Valid</span>';
+      document.getElementById('v').innerHTML = `
+        <div class="muted">${v.name ? 'For ' + esc(v.name) : 'Your gift'}</div>
+        <div class="prize" style="font-size:36px;font-weight:800;margin:6px 0;background:linear-gradient(90deg,#ff8a1f,#ffc933);-webkit-background-clip:text;background-clip:text;color:transparent">${esc(v.prize_label)}</div>
+        <div class="muted">${esc(v.description)}</div>
+        <div class="code">${esc(v.code)}</div>
+        ${status}
+        <div class="muted" style="margin-top:10px;font-size:14px">Valid until <b>${esc(v.expires_at)}</b></div>`;
+      if (!v.redeemed_at && !expired && sessionStorage.getItem('kr_celebrated') !== v.code) {
+        confetti(); sessionStorage.setItem('kr_celebrated', v.code);
+      }
+    }).catch((e) => (document.getElementById('v').innerHTML = `<p class="err">${esc(e.message)}</p>`));
+  </script>
+</body>
+</html>

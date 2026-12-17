@@ -1,0 +1,15 @@
+{
+  "name": "koroti-spin-win",
+  "version": "1.0.0",
+  "description": "Ko roti Drone Show survey + spin & win",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.22.3"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ko roti Drone Show – Spin & Win</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="brand">
+      <div class="logo"><span>Ko roti</span></div>
+      <div class="tag">Drone Show Spin &amp; Win</div>
+      <div class="steps"><b class="on"></b><b></b><b></b></div>
+    </header>
+
+    <div class="card" id="intro">
+      <h2>Tell us what you think, then spin to win! 🎁</h2>
+      <p class="muted">Answer a few quick questions. Every answer unlocks one spin of the Ko roti prize wheel.</p>
+    </div>
+
+    <form class="card" id="survey" novalidate>
+      <div id="questions"><p class="muted">Loading…</p></div>
+      <label class="field" for="comment">Anything else you'd like to tell us? (optional)</label>
+      <textarea id="comment" rows="3" maxlength="500" placeholder="Your favourite kottu, ideas, feedback…"></textarea>
+      <div class="err" id="err"></div>
+      <button class="btn" type="submit" id="go">Submit &amp; Spin the Wheel →</button>
+    </form>
+
+    <div class="card center hidden" id="closed">
+      <h2>The campaign is paused</h2>
+      <p class="muted">Please check back soon. Thank you for visiting Ko roti!</p>
+    </div>
+
+    <footer>© Ko roti · Your answers help us serve you better.</footer>
+  </div>
+
+  <script src="/common.js"></script>
+  <script>
+    const scale = [
+      ['😠', 'Strongly disagree'], ['🙁', 'Disagree'], ['😐', 'Neutral'], ['🙂', 'Agree'], ['😍', 'Strongly agree'],
+    ];
+    let questions = [];
+
+    api('/api/config').then((cfg) => {
+      if (cfg.state === 'spun' || cfg.state === 'surveyed') return (location.href = '/spin');
+      if (cfg.state === 'claimed') return (location.href = '/spin');
+      if (!cfg.campaignOpen) {
+        document.getElementById('survey').classList.add('hidden');
+        document.getElementById('intro').classList.add('hidden');
+        document.getElementById('closed').classList.remove('hidden');
+        return;
+      }
+      questions = cfg.questions;
+      document.getElementById('questions').innerHTML = questions.map((q, i) => `
+        <fieldset class="q" style="border:0;margin:0;padding-left:0;padding-right:0">
+          <legend class="q-title">${i + 1}. ${escapeHtml(q)}</legend>
+          <div class="likert">
+            ${scale.map(([e, t], v) => `
+              <label><input type="radio" name="q${i + 1}" value="${v + 1}" />
+                <span><em>${e}</em>${t}</span></label>`).join('')}
+          </div>
+        </fieldset>`).join('');
+    }).catch((e) => (document.getElementById('err').textContent = e.message));
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    document.getElementById('survey').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = document.getElementById('err');
+      err.textContent = '';
+      const answers = {};
+      for (let i = 1; i <= questions.length; i++) {
+        const sel = document.querySelector(`input[name=q${i}]:checked`);
+        if (!sel) {
+          err.textContent = `Please answer question ${i}.`;
+          document.querySelector(`input[name=q${i}]`).closest('.q').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        answers['q' + i] = Number(sel.value);
+      }
+      const btn = document.getElementById('go');
+      btn.disabled = true;
+      try {
+        await api('/api/survey', { answers, comment: document.getElementById('comment').value });
+        location.href = '/spin';
+      } catch (ex) {
+        err.textContent = ex.message;
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

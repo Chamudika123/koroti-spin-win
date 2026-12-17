@@ -1,0 +1,368 @@
+// Ko roti – Drone Show Spin & Win
+// Express + built-in SQLite (Node 22.13+). Run: npm start
+const express = require('express');
+const crypto = require('crypto');
+const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
+
+const PORT = process.env.PORT || 3000;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'koroti-admin';
+const DB_FILE = process.env.DB_FILE || path.join(__dirname, 'koroti.db');
+
+if (!process.env.ADMIN_PASSWORD) {
+  console.warn('WARNING: ADMIN_PASSWORD not set. Using default "koroti-admin". Set it before going live!');
+}
+
+// ---------- Database ----------
+const db = new DatabaseSync(DB_FILE);
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  CREATE TABLE IF NOT EXISTS prizes (
+    id INTEGER PRIMARY KEY,
+    slot INTEGER NOT NULL UNIQUE,          -- 0..5 position on wheel
+    label TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    probability REAL NOT NULL DEFAULT 0,   -- winning % (all active should sum to 100)
+    stock INTEGER,                         -- NULL = unlimited
+    valid_days INTEGER NOT NULL DEFAULT 30,
+    color TEXT NOT NULL DEFAULT '#f59e0b',
+    active INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    survey_answers TEXT,                   -- JSON {q1:5,...}
+    survey_comment TEXT,
+    prize_id INTEGER,
+    spun_at TEXT,
+    customer_id INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS customers (
+    id INTEGER PRIMARY KEY,
+    name TEXT,
+    phone TEXT NOT NULL UNIQUE,
+    birthday TEXT NOT NULL,                -- YYYY-MM-DD
+    marketing_consent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS vouchers (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    customer_id INTEGER NOT NULL,
+    prize_id INTEGER NOT NULL,
+    prize_label TEXT NOT NULL,
+    issued_at TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at TEXT NOT NULL,
+    redeemed_at TEXT
+  );
+`);
+
+// Seed default prizes and questions on first run
+if (db.prepare('SELECT COUNT(*) c FROM prizes').get().c === 0) {
+  const seed = [
+    ['15% OFF', 'Get 15% off your next Ko roti order', 30, null, '#f97316'],
+    ['FREE Drink', 'A free soft drink with any kottu', 25, null, '#0ea5e9'],
+    ['20% OFF', 'Get 20% off your next Ko roti order', 20, null, '#a855f7'],
+    ['Free Egg Topping', 'Add an extra egg on us', 15, null, '#22c55e'],
+    ['35% OFF', 'Get 35% off your next Ko roti order', 8, 100, '#ef4444'],
+    ['FREE Kottu', 'One regular kottu on the house', 2, 20, '#eab308'],
+  ];
+  const ins = db.prepare('INSERT INTO prizes (slot,label,description,probability,stock,color) VALUES (?,?,?,?,?,?)');
+  seed.forEach((p, i) => ins.run(i, ...p));
+}
+const DEFAULT_QUESTIONS = [
+  'I enjoy the taste of Ko roti kottu.',
+  'Ko roti offers good value for money.',
+  'The service at Ko roti is fast and friendly.',
+  'I would recommend Ko roti to my friends and family.',
+  'I am excited about the Ko roti Drone Show.',
+];
+const getSetting = (k, d) => {
+  const r = db.prepare('SELECT value FROM settings WHERE key=?').get(k);
+  return r ? JSON.parse(r.value) : d;
+};
+const setSetting = (k, v) =>
+  db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, JSON.stringify(v));
+if (getSetting('questions') === undefined) setSetting('questions', DEFAULT_QUESTIONS);
+if (getSetting('campaign_open') === undefined) setSetting('campaign_open', true);
+
+// ---------- Helpers ----------
+const app = express();
+app.use(express.json({ limit: '50kb' }));
+app.disable('x-powered-by');
+
+function cookies(req) {
+  const out = {};
+  (req.headers.cookie || '').split(';').forEach((c) => {
+    const i = c.indexOf('=');
+    if (i > 0) out[c.slice(0, i).trim()] = decodeURIComponent(c.slice(i + 1).trim());
+  });
+  return out;
+}
+function setCookie(res, name, value, maxAgeSec) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.append('Set-Cookie', `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`);
+}
+function normalizePhone(raw) {
+  let p = String(raw || '').replace(/[\s\-()]/g, '');
+  if (/^0\d{9}$/.test(p)) p = '+94' + p.slice(1);          // Sri Lankan local 07XXXXXXXX
+  else if (/^94\d{9}$/.test(p)) p = '+' + p;
+  else if (/^\d{9}$/.test(p) && p.startsWith('7')) p = '+94' + p;
+  return /^\+\d{9,15}$/.test(p) ? p : null;
+}
+function validBirthday(b) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(b || '')) return false;
+  const d = new Date(b + 'T00:00:00Z');
+  if (isNaN(d) || d.toISOString().slice(0, 10) !== b) return false;
+  const age = (Date.now() - d) / (365.25 * 864e5);
+  return age >= 5 && age <= 110;
+}
+function voucherCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = 'KR-';
+  for (let i = 0; i < 6; i++) s += chars[crypto.randomInt(chars.length)];
+  return s;
+}
+function availablePrizes() {
+  return db.prepare('SELECT * FROM prizes WHERE active=1 AND (stock IS NULL OR stock>0) AND probability>0 ORDER BY slot').all();
+}
+function pickPrize() {
+  const list = availablePrizes();
+  const total = list.reduce((s, p) => s + p.probability, 0);
+  if (!list.length || total <= 0) return null;
+  let r = (crypto.randomInt(1_000_000) / 1_000_000) * total;
+  for (const p of list) {
+    if ((r -= p.probability) < 0) return p;
+  }
+  return list[list.length - 1];
+}
+const getSession = (req) => {
+  const t = cookies(req).kr_session;
+  return t ? db.prepare('SELECT * FROM sessions WHERE token=?').get(t) : null;
+};
+
+// ---------- Public API ----------
+app.get('/api/config', (req, res) => {
+  const prizes = db.prepare('SELECT slot,label,description,color FROM prizes ORDER BY slot').all();
+  const s = getSession(req);
+  res.json({
+    campaignOpen: getSetting('campaign_open', true),
+    questions: getSetting('questions', DEFAULT_QUESTIONS),
+    prizes,
+    state: !s ? 'new' : s.customer_id ? 'claimed' : s.prize_id ? 'spun' : s.survey_answers ? 'surveyed' : 'new',
+  });
+});
+
+app.post('/api/survey', (req, res) => {
+  if (!getSetting('campaign_open', true)) return res.status(403).json({ error: 'The campaign is closed right now.' });
+  const qs = getSetting('questions', DEFAULT_QUESTIONS);
+  const answers = {};
+  for (let i = 0; i < qs.length; i++) {
+    const v = Number((req.body.answers || {})['q' + (i + 1)]);
+    if (!Number.isInteger(v) || v < 1 || v > 5) return res.status(400).json({ error: 'Please answer every question.' });
+    answers['q' + (i + 1)] = v;
+  }
+  const comment = String(req.body.comment || '').slice(0, 500);
+  let s = getSession(req);
+  if (s && s.prize_id) return res.json({ ok: true }); // already spun; keep their result
+  const token = s ? s.token : crypto.randomBytes(24).toString('hex');
+  db.prepare(`INSERT INTO sessions(token,survey_answers,survey_comment) VALUES(?,?,?)
+              ON CONFLICT(token) DO UPDATE SET survey_answers=excluded.survey_answers, survey_comment=excluded.survey_comment`)
+    .run(token, JSON.stringify({ questions: qs, answers }), comment);
+  setCookie(res, 'kr_session', token, 60 * 60 * 24 * 30);
+  res.json({ ok: true });
+});
+
+app.post('/api/spin', (req, res) => {
+  const s = getSession(req);
+  if (!s || !s.survey_answers) return res.status(400).json({ error: 'Please complete the survey first.' });
+  if (s.prize_id) {
+    // One spin per visitor: return the prize they already won
+    const p = db.prepare('SELECT slot,label,description FROM prizes WHERE id=?').get(s.prize_id);
+    return res.json({ prize: p, repeat: true, claimed: !!s.customer_id });
+  }
+  if (!getSetting('campaign_open', true)) return res.status(403).json({ error: 'The campaign is closed right now.' });
+  const p = pickPrize();
+  if (!p) return res.status(503).json({ error: 'All gifts have been given away. Thank you!' });
+  db.prepare("UPDATE sessions SET prize_id=?, spun_at=datetime('now') WHERE token=?").run(p.id, s.token);
+  res.json({ prize: { slot: p.slot, label: p.label, description: p.description } });
+});
+
+app.post('/api/claim', (req, res) => {
+  const s = getSession(req);
+  if (!s || !s.prize_id) return res.status(400).json({ error: 'Spin the wheel first.' });
+  if (s.customer_id) {
+    const v = db.prepare('SELECT code FROM vouchers WHERE customer_id=? ORDER BY id DESC').get(s.customer_id);
+    return res.json({ code: v && v.code });
+  }
+  const phone = normalizePhone(req.body.phone);
+  const birthday = String(req.body.birthday || '');
+  const name = String(req.body.name || '').trim().slice(0, 80);
+  if (!phone) return res.status(400).json({ error: 'Please enter a valid mobile number (e.g. 0771234567).' });
+  if (!validBirthday(birthday)) return res.status(400).json({ error: 'Please enter a valid birthday.' });
+  if (!req.body.consent) return res.status(400).json({ error: 'Please agree to the terms to claim your gift.' });
+  if (db.prepare('SELECT 1 FROM customers WHERE phone=?').get(phone)) {
+    return res.status(409).json({ error: 'This mobile number has already claimed a gift. One gift per person.' });
+  }
+  const prize = db.prepare('SELECT * FROM prizes WHERE id=?').get(s.prize_id);
+  if (prize.stock !== null && prize.stock <= 0) {
+    return res.status(410).json({ error: 'Sorry, this gift just ran out. Please see our staff.' });
+  }
+  let code;
+  db.exec('BEGIN');
+  try {
+    const c = db.prepare('INSERT INTO customers(name,phone,birthday,marketing_consent) VALUES(?,?,?,?)')
+      .run(name || null, phone, birthday, req.body.marketing ? 1 : 0);
+    const cid = Number(c.lastInsertRowid);
+    do { code = voucherCode(); } while (db.prepare('SELECT 1 FROM vouchers WHERE code=?').get(code));
+    db.prepare(`INSERT INTO vouchers(code,customer_id,prize_id,prize_label,expires_at)
+                VALUES(?,?,?,?,date('now', ?))`).run(code, cid, prize.id, prize.label, `+${prize.valid_days} days`);
+    if (prize.stock !== null) db.prepare('UPDATE prizes SET stock=stock-1 WHERE id=?').run(prize.id);
+    db.prepare('UPDATE sessions SET customer_id=? WHERE token=?').run(cid, s.token);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    console.error(e);
+    return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  }
+  res.json({ code });
+});
+
+app.get('/api/voucher/:code', (req, res) => {
+  const v = db.prepare(`SELECT v.code, v.prize_label, v.issued_at, v.expires_at, v.redeemed_at, p.description, c.name
+                        FROM vouchers v JOIN prizes p ON p.id=v.prize_id JOIN customers c ON c.id=v.customer_id
+                        WHERE v.code=?`).get(String(req.params.code).toUpperCase());
+  if (!v) return res.status(404).json({ error: 'Voucher not found' });
+  res.json(v);
+});
+
+// ---------- Admin API ----------
+const adminTokens = new Map(); // token -> expiry
+function requireAdmin(req, res, next) {
+  const t = cookies(req).kr_admin;
+  const exp = t && adminTokens.get(t);
+  if (!exp || exp < Date.now()) return res.status(401).json({ error: 'Please log in' });
+  next();
+}
+app.post('/api/admin/login', (req, res) => {
+  const a = Buffer.from(String(req.body.password || ''));
+  const b = Buffer.from(ADMIN_PASSWORD);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Wrong password' });
+  const t = crypto.randomBytes(24).toString('hex');
+  adminTokens.set(t, Date.now() + 12 * 3600e3);
+  setCookie(res, 'kr_admin', t, 12 * 3600);
+  res.json({ ok: true });
+});
+app.post('/api/admin/logout', (req, res) => {
+  adminTokens.delete(cookies(req).kr_admin);
+  setCookie(res, 'kr_admin', '', 0);
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/prizes', requireAdmin, (req, res) => {
+  const prizes = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM vouchers v WHERE v.prize_id=p.id) issued,
+                             (SELECT COUNT(*) FROM vouchers v WHERE v.prize_id=p.id AND v.redeemed_at IS NOT NULL) redeemed
+                             FROM prizes p ORDER BY slot`).all();
+  res.json({ prizes, campaignOpen: getSetting('campaign_open', true), questions: getSetting('questions', DEFAULT_QUESTIONS) });
+});
+
+app.put('/api/admin/prizes', requireAdmin, (req, res) => {
+  const list = req.body.prizes;
+  if (!Array.isArray(list) || list.length !== 6) return res.status(400).json({ error: 'Exactly 6 gifts are required.' });
+  let total = 0;
+  for (const p of list) {
+    if (!p.label || String(p.label).trim().length === 0) return res.status(400).json({ error: 'Every gift needs a name.' });
+    const prob = Number(p.probability);
+    if (!(prob >= 0 && prob <= 100)) return res.status(400).json({ error: 'Winning % must be between 0 and 100.' });
+    if (p.active) total += prob;
+  }
+  if (Math.abs(total - 100) > 0.01) return res.status(400).json({ error: `Winning % of active gifts must add up to 100 (now ${total}).` });
+  const up = db.prepare('UPDATE prizes SET label=?,description=?,probability=?,stock=?,valid_days=?,color=?,active=? WHERE slot=?');
+  db.exec('BEGIN');
+  list.forEach((p, i) => {
+    const stock = p.stock === '' || p.stock === null || p.stock === undefined ? null : Math.max(0, parseInt(p.stock, 10) || 0);
+    up.run(String(p.label).trim().slice(0, 24), String(p.description || '').slice(0, 140), Number(p.probability), stock,
+      Math.max(1, parseInt(p.valid_days, 10) || 30), /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : '#f59e0b', p.active ? 1 : 0, i);
+  });
+  db.exec('COMMIT');
+  res.json({ ok: true });
+});
+
+app.put('/api/admin/settings', requireAdmin, (req, res) => {
+  if (typeof req.body.campaignOpen === 'boolean') setSetting('campaign_open', req.body.campaignOpen);
+  if (Array.isArray(req.body.questions)) {
+    const qs = req.body.questions.map((q) => String(q).trim()).filter(Boolean).slice(0, 15);
+    if (!qs.length) return res.status(400).json({ error: 'Add at least one question.' });
+    setSetting('questions', qs);
+  }
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/stats', requireAdmin, (req, res) => {
+  const one = (sql) => db.prepare(sql).get().c;
+  const surveyRows = db.prepare('SELECT survey_answers FROM sessions WHERE survey_answers IS NOT NULL').all();
+  const qs = getSetting('questions', DEFAULT_QUESTIONS);
+  const agg = qs.map((q) => ({ question: q, sum: 0, n: 0, dist: [0, 0, 0, 0, 0] }));
+  for (const r of surveyRows) {
+    const { questions, answers } = JSON.parse(r.survey_answers);
+    questions.forEach((q, i) => {
+      const a = agg.find((x) => x.question === q);
+      const v = answers['q' + (i + 1)];
+      if (a && v) { a.sum += v; a.n++; a.dist[v - 1]++; }
+    });
+  }
+  const month = new Date().toISOString().slice(5, 7);
+  res.json({
+    surveys: surveyRows.length,
+    spins: one('SELECT COUNT(*) c FROM sessions WHERE prize_id IS NOT NULL'),
+    customers: one('SELECT COUNT(*) c FROM customers'),
+    redeemed: one('SELECT COUNT(*) c FROM vouchers WHERE redeemed_at IS NOT NULL'),
+    birthdaysThisMonth: db.prepare("SELECT COUNT(*) c FROM customers WHERE substr(birthday,6,2)=?").get(month).c,
+    survey: agg.map((a) => ({ question: a.question, avg: a.n ? +(a.sum / a.n).toFixed(2) : null, n: a.n, dist: a.dist })),
+  });
+});
+
+const customerQuery = `SELECT c.id, c.name, c.phone, c.birthday, c.marketing_consent, c.created_at,
+                       v.code, v.prize_label, v.expires_at, v.redeemed_at
+                       FROM customers c LEFT JOIN vouchers v ON v.customer_id=c.id`;
+app.get('/api/admin/customers', requireAdmin, (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const month = String(req.query.birthMonth || '');
+  let sql = customerQuery + ' WHERE 1=1';
+  const args = [];
+  if (q) { sql += ' AND (c.phone LIKE ? OR c.name LIKE ? OR v.code LIKE ?)'; args.push(`%${q}%`, `%${q}%`, `%${q.toUpperCase()}%`); }
+  if (/^\d{2}$/.test(month)) { sql += ' AND substr(c.birthday,6,2)=?'; args.push(month); }
+  sql += ' ORDER BY c.id DESC LIMIT 500';
+  res.json(db.prepare(sql).all(...args));
+});
+
+app.get('/api/admin/customers.csv', requireAdmin, (req, res) => {
+  const rows = db.prepare(customerQuery + ' ORDER BY c.id').all();
+  const esc = (v) => {
+    let s = v === null || v === undefined ? '' : String(v);
+    if (/^[=+\-@]/.test(s) && !/^\+\d+$/.test(s)) s = "'" + s; // guard against spreadsheet formula injection
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const head = ['Name', 'Phone', 'Birthday', 'Marketing consent', 'Signed up', 'Voucher', 'Gift', 'Expires', 'Redeemed'];
+  const lines = rows.map((r) => [r.name, r.phone, r.birthday, r.marketing_consent ? 'yes' : 'no', r.created_at, r.code, r.prize_label, r.expires_at, r.redeemed_at].map(esc).join(','));
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="koroti-customers.csv"');
+  res.send('\uFEFF' + [head.join(','), ...lines].join('\n'));
+});
+
+app.post('/api/admin/redeem', requireAdmin, (req, res) => {
+  const code = String(req.body.code || '').trim().toUpperCase();
+  const v = db.prepare('SELECT * FROM vouchers WHERE code=?').get(code);
+  if (!v) return res.status(404).json({ error: 'Voucher not found' });
+  if (v.redeemed_at) return res.status(409).json({ error: `Already redeemed on ${v.redeemed_at}` });
+  if (v.expires_at < new Date().toISOString().slice(0, 10)) return res.status(410).json({ error: `Expired on ${v.expires_at}` });
+  db.prepare("UPDATE vouchers SET redeemed_at=datetime('now') WHERE id=?").run(v.id);
+  res.json({ ok: true, prize: v.prize_label });
+});
+
+// ---------- Pages ----------
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+app.get('/voucher/:code', (req, res) => res.sendFile(path.join(__dirname, 'public', 'voucher.html')));
+
+app.listen(PORT, () => console.log(`Ko roti Spin & Win running on http://localhost:${PORT}`));
