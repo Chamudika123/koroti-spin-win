@@ -17,7 +17,7 @@
       <div class="top"><img src="/img/koroti-logo.png" alt="Ko roti" /></div>
       <div class="body"><p class="muted">Loading your voucher…</p></div>
     </div>
-    <p class="muted center" style="font-size:14px;margin-top:18px">📸 Take a screenshot of this coupon and show the code at the Ko roti counter to redeem your gift.</p>
+    <p class="muted center" style="font-size:14px;margin-top:18px">📸 Take a screenshot of this coupon. At the Ko roti counter, staff scan the QR code to redeem your gift.</p>
 
     <div class="card center">
       <h3>See you at the Drone Show! 🚁✨</h3>
@@ -37,6 +37,7 @@
         <div class="label">Gift voucher</div>
         <div class="prize">${escapeHtml(v.prize_label)}</div>
         <div class="desc">${escapeHtml(v.description)}</div>
+        <div class="qr"><img src="/api/voucher/${encodeURIComponent(v.code)}/qr.svg" alt="QR code for ${escapeHtml(v.code)}" /></div>
         <div class="code">${escapeHtml(v.code)}</div><br />
         ${status}
         <div class="desc" style="margin-top:10px;font-size:14px">Valid until <b style="color:#fff">${escapeHtml(v.expires_at)}</b></div>`;

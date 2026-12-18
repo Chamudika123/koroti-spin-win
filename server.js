@@ -4,6 +4,8 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
+const QRCode = require('qrcode');
+const sms = require('./sms');
 
 const PORT = process.env.PORT || 3000;
 // Trim spaces/newlines and stray wrapping quotes that often sneak in when pasting into a hosting dashboard
@@ -50,6 +52,16 @@ db.exec(`
     marketing_consent INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+  CREATE TABLE IF NOT EXISTS sms_log (
+    id INTEGER PRIMARY KEY,
+    phone TEXT NOT NULL,
+    message TEXT NOT NULL,
+    kind TEXT NOT NULL,                    -- voucher | test
+    ok INTEGER NOT NULL,
+    provider TEXT,
+    detail TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
   CREATE TABLE IF NOT EXISTS vouchers (
     id INTEGER PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,
@@ -93,6 +105,11 @@ const setSetting = (k, v) =>
   db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, JSON.stringify(v));
 if (getSetting('questions') === undefined) setSetting('questions', DEFAULT_QUESTIONS);
 if (getSetting('campaign_open') === undefined) setSetting('campaign_open', true);
+const DEFAULT_SMS_TEMPLATE =
+  'Congrats {name}! You won {gift} at the Ko roti Drone Show. Voucher: {code} (valid until {expires}). Show it at any Ko roti outlet: {link}';
+if (getSetting('sms_template') === undefined) setSetting('sms_template', DEFAULT_SMS_TEMPLATE);
+if (getSetting('sms_on_claim') === undefined) setSetting('sms_on_claim', true);
+
 // One-time move from the first colour set to the Ko roti brand colours (only slots still on the old defaults)
 if (!getSetting('brand_colors_v2', false)) {
   const up = db.prepare('UPDATE prizes SET color=? WHERE slot=? AND lower(color)=?');
@@ -149,6 +166,27 @@ function pickPrize() {
     if ((r -= p.probability) < 0) return p;
   }
   return list[list.length - 1];
+}
+function baseUrl(req) {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '');
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+  return `${proto}://${req.headers['x-forwarded-host'] || req.headers.host}`;
+}
+async function sendAndLog(phone, message, kind) {
+  const r = await sms.send(phone, message);
+  db.prepare('INSERT INTO sms_log(phone,message,kind,ok,provider,detail) VALUES(?,?,?,?,?,?)')
+    .run(phone, message, kind, r.ok ? 1 : 0, r.provider, r.detail || '');
+  if (!r.ok) console.warn(`SMS (${kind}) to ${phone} failed: ${r.detail}`);
+  return r;
+}
+function voucherSms(template, v, link) {
+  return template
+    .replace(/\{name\}/g, v.name || 'there')
+    .replace(/\{gift\}/g, v.prize_label)
+    .replace(/\{code\}/g, v.code)
+    .replace(/\{expires\}/g, v.expires_at)
+    .replace(/\{link\}/g, link)
+    .slice(0, 600);
 }
 const getSession = (req) => {
   const t = cookies(req).kr_session;
@@ -242,6 +280,24 @@ app.post('/api/claim', (req, res) => {
     return res.status(500).json({ error: 'Something went wrong. Please try again.' });
   }
   res.json({ code });
+  // Send the voucher by SMS in the background (doesn't slow down the customer)
+  if (getSetting('sms_on_claim', true)) {
+    const v = db.prepare('SELECT v.code, v.prize_label, v.expires_at, c.name, c.phone FROM vouchers v JOIN customers c ON c.id=v.customer_id WHERE v.code=?').get(code);
+    sendAndLog(v.phone, voucherSms(getSetting('sms_template', DEFAULT_SMS_TEMPLATE), v, `${baseUrl(req)}/voucher/${code}`), 'voucher')
+      .catch((e) => console.error('SMS error', e));
+  }
+});
+
+// QR code on the voucher: staff scan it to open the redeem screen with the code filled in
+app.get('/api/voucher/:code/qr.svg', async (req, res) => {
+  const code = String(req.params.code).toUpperCase();
+  if (!db.prepare('SELECT 1 FROM vouchers WHERE code=?').get(code)) return res.status(404).end();
+  const svg = await QRCode.toString(`${baseUrl(req)}/admin?redeem=${encodeURIComponent(code)}`, {
+    type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#1b170f', light: '#ffffff' },
+  });
+  res.setHeader('Content-Type', 'image/svg+xml');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.send(svg);
 });
 
 app.get('/api/voucher/:code', (req, res) => {
@@ -331,7 +387,16 @@ app.get('/api/admin/stats', requireAdmin, (req, res) => {
     });
   }
   const month = new Date().toISOString().slice(5, 7);
+  const gifts = db.prepare(`SELECT p.slot, p.label, p.color, p.probability, p.stock, p.active,
+      (SELECT COUNT(*) FROM vouchers v WHERE v.prize_id=p.id) issued,
+      (SELECT COUNT(*) FROM vouchers v WHERE v.prize_id=p.id AND v.redeemed_at IS NOT NULL) redeemed,
+      (SELECT COUNT(*) FROM sessions s WHERE s.prize_id=p.id) won
+      FROM prizes p ORDER BY slot`).all();
+  const comments = db.prepare(`SELECT survey_comment c, created_at FROM sessions
+      WHERE survey_comment IS NOT NULL AND trim(survey_comment) <> '' ORDER BY created_at DESC LIMIT 50`).all();
   res.json({
+    gifts,
+    comments,
     surveys: surveyRows.length,
     spins: one('SELECT COUNT(*) c FROM sessions WHERE prize_id IS NOT NULL'),
     customers: one('SELECT COUNT(*) c FROM customers'),
@@ -379,9 +444,61 @@ app.post('/api/admin/redeem', requireAdmin, (req, res) => {
   res.json({ ok: true, prize: v.prize_label });
 });
 
+app.get('/api/admin/voucher/:code', requireAdmin, (req, res) => {
+  const v = db.prepare(`SELECT v.code, v.prize_label, v.issued_at, v.expires_at, v.redeemed_at, c.name, c.phone
+                        FROM vouchers v JOIN customers c ON c.id=v.customer_id WHERE v.code=?`).get(String(req.params.code).trim().toUpperCase());
+  if (!v) return res.status(404).json({ error: 'Voucher not found' });
+  res.json(v);
+});
+
+app.get('/api/admin/survey.csv', requireAdmin, (req, res) => {
+  const rows = db.prepare('SELECT created_at, survey_answers, survey_comment FROM sessions WHERE survey_answers IS NOT NULL ORDER BY created_at').all();
+  const qs = getSetting('questions', DEFAULT_QUESTIONS);
+  const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const lines = rows.map((r) => {
+    const { questions, answers } = JSON.parse(r.survey_answers);
+    return [r.created_at, ...qs.map((q) => { const i = questions.indexOf(q); return i >= 0 ? answers['q' + (i + 1)] : ''; }), r.survey_comment].map(esc).join(',');
+  });
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="koroti-survey.csv"');
+  res.send('\uFEFF' + [['Date', ...qs, 'Comment'].map(esc).join(','), ...lines].join('\n'));
+});
+
+app.get('/api/admin/sms', requireAdmin, (req, res) => {
+  res.json({
+    status: sms.providerStatus(),
+    template: getSetting('sms_template', DEFAULT_SMS_TEMPLATE),
+    onClaim: getSetting('sms_on_claim', true),
+    sent: db.prepare('SELECT COUNT(*) c FROM sms_log WHERE ok=1').get().c,
+    failed: db.prepare('SELECT COUNT(*) c FROM sms_log WHERE ok=0').get().c,
+    log: db.prepare('SELECT * FROM sms_log ORDER BY id DESC LIMIT 100').all(),
+  });
+});
+app.put('/api/admin/sms', requireAdmin, (req, res) => {
+  if (typeof req.body.onClaim === 'boolean') setSetting('sms_on_claim', req.body.onClaim);
+  if (typeof req.body.template === 'string') {
+    const t = req.body.template.trim();
+    if (!t.includes('{code}')) return res.status(400).json({ error: 'The message must include {code}.' });
+    setSetting('sms_template', t.slice(0, 600));
+  }
+  res.json({ ok: true });
+});
+app.post('/api/admin/sms/test', requireAdmin, async (req, res) => {
+  const phone = normalizePhone(req.body.phone);
+  if (!phone) return res.status(400).json({ error: 'Enter a valid mobile number.' });
+  const sample = { name: 'Nimal', prize_label: '15% OFF', code: 'KR-TEST01', expires_at: '2027-01-31' };
+  const message = String(req.body.message || '').trim() || voucherSms(getSetting('sms_template', DEFAULT_SMS_TEMPLATE), sample, `${baseUrl(req)}/voucher/KR-TEST01`);
+  const r = await sendAndLog(phone, message.slice(0, 600), 'test');
+  res.status(r.ok ? 200 : 502).json({ ...r, message, error: r.ok ? undefined : r.detail });
+});
+
 // ---------- Pages ----------
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 app.get('/spin', (req, res) => res.redirect(302, '/')); // old link: wheel is now the first page
 app.get('/voucher/:code', (req, res) => res.sendFile(path.join(__dirname, 'public', 'voucher.html')));
 
-app.listen(PORT, () => console.log(`Ko roti Spin & Win running on http://localhost:${PORT}`));
+app.listen(PORT, () => {
+  console.log(`Ko roti Spin & Win running on http://localhost:${PORT}`);
+  const st = sms.providerStatus();
+  console.log(`SMS provider: ${st.provider}${st.ready ? '' : ' (not ready: ' + (st.error || 'missing ' + st.missing.join(', ')) + ')'}`);
+});

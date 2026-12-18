@@ -33,6 +33,15 @@
     .dist { display: flex; height: 12px; border-radius: 6px; overflow: hidden; min-width: 160px; }
     .dist i { display: block; height: 100%; }
     .switch { display: flex; align-items: center; gap: 10px; }
+    .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-muted); margin: 8px 0; }
+    .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+    .cnt { display: grid; grid-template-columns: repeat(5, 34px); gap: 4px; }
+    .cnt span { text-align: center; font-size: 12px; font-weight: 700; padding: 3px 0; border-radius: 6px; color: #fff; }
+    .stockbar { height: 8px; border-radius: 5px; background: var(--line); overflow: hidden; min-width: 120px; }
+    .stockbar i { display: block; height: 100%; background: var(--gold2); }
+    .comment { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; color: var(--ink); font-size: 14px; }
+    .comment small { color: var(--ink-muted); display: block; margin-top: 4px; }
+    code { background: var(--cream2); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
   </style>
 </head>
 <body>
@@ -58,6 +67,7 @@
         <button data-tab="gifts">Gifts &amp; winning %</button>
         <button data-tab="customers">Customers</button>
         <button data-tab="redeem">Redeem voucher</button>
+        <button data-tab="sms">SMS</button>
         <button data-tab="survey">Survey questions</button>
       </div>
 
@@ -71,8 +81,18 @@
           <p class="muted" style="margin:0">When closed, customers can't do the survey or spin. Already-issued vouchers still work.</p>
         </div>
         <div class="card">
-          <h3>Survey results (1 = strongly disagree, 5 = strongly agree)</h3>
+          <div class="row" style="justify-content:space-between"><h3 style="flex:0 0 auto">Gift stock</h3>
+            <button class="btn sm ghost" style="flex:0 0 auto;color:var(--ink);border-color:var(--line)" onclick="document.querySelector('[data-tab=gifts]').click()">Edit gifts &amp; stock</button></div>
+          <div class="tbl"><table id="stockTbl"></table></div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between"><h3 style="flex:0 0 auto">Survey results</h3>
+            <a class="btn sm" href="/api/admin/survey.csv" style="flex:0 0 auto;text-decoration:none">⬇ Export survey CSV</a></div>
+          <p class="muted" style="margin-top:4px;font-size:13px">Average out of 5 (1 = strongly disagree, 5 = strongly agree) and the number of people who picked each answer.</p>
+          <div class="legend" id="legend"></div>
           <div class="tbl"><table id="surveyTbl"></table></div>
+          <h3 style="margin-top:20px">Customer comments</h3>
+          <div id="comments" class="muted"></div>
         </div>
       </section>
 
@@ -116,11 +136,49 @@
       <section data-pane="redeem" class="hidden">
         <form class="card" id="redeemForm" style="max-width:480px">
           <h3>Redeem a voucher at the counter</h3>
+          <p class="muted" style="margin-top:0;font-size:14px">Scan the QR code on the customer's coupon with your phone camera, or type the code.</p>
           <label class="field" for="rcode">Voucher code</label>
-          <input type="text" id="rcode" placeholder="KR-XXXXXX" style="text-transform:uppercase;font-family:ui-monospace,monospace;letter-spacing:2px" />
+          <div class="row"><input type="text" id="rcode" placeholder="KR-XXXXXX" style="text-transform:uppercase;font-family:ui-monospace,monospace;letter-spacing:2px" />
+            <button type="button" class="btn sm dark" id="lookup" style="flex:0 0 auto">Check</button></div>
+          <div id="vinfo"></div>
           <div class="err" id="redeemMsg"></div>
-          <button class="btn">Mark as redeemed</button>
+          <button class="btn" id="redeemBtn">Mark as redeemed</button>
         </form>
+      </section>
+
+      <!-- SMS -->
+      <section data-pane="sms" class="hidden">
+        <div class="card">
+          <h3>SMS status</h3>
+          <div id="smsStatus"></div>
+        </div>
+        <div class="card">
+          <h3>Voucher SMS (sent when a customer claims a gift)</h3>
+          <label class="check" style="color:var(--ink)"><input type="checkbox" id="smsOnClaim" /> <span>Send the voucher SMS automatically on claim</span></label>
+          <label class="field" for="smsTpl">Message</label>
+          <textarea id="smsTpl" rows="4" maxlength="600"></textarea>
+          <p class="muted" style="font-size:13px;margin:6px 0 0">Placeholders: <code>{name}</code> <code>{gift}</code> <code>{code}</code> <code>{expires}</code> <code>{link}</code>. <span id="smsLen"></span></p>
+          <div class="err" id="smsTplMsg"></div>
+          <button class="btn sm" id="saveSms" style="margin-top:10px">Save SMS settings</button>
+        </div>
+        <div class="card">
+          <h3>Send a test SMS</h3>
+          <p class="muted" style="margin-top:0;font-size:14px">Sends the voucher message above with sample details (Nimal, 15% OFF, KR-TEST01) unless you type your own text.</p>
+          <div class="row">
+            <input type="tel" id="testPhone" placeholder="07X XXX XXXX" />
+            <button class="btn sm" id="sendTest" style="flex:0 0 auto">Send test SMS</button>
+          </div>
+          <label class="field" for="testMsg">Custom text (optional)</label>
+          <textarea id="testMsg" rows="2" maxlength="600" placeholder="Leave empty to send the voucher message"></textarea>
+          <div class="err" id="testMsgOut"></div>
+        </div>
+        <div class="card">
+          <h3>SMS log <span class="muted" id="smsCounts" style="font-size:14px;font-weight:400"></span></h3>
+          <div class="tbl"><table>
+            <thead><tr><th>Time (UTC)</th><th>To</th><th>Type</th><th>Result</th><th>Message</th></tr></thead>
+            <tbody id="smsRows"></tbody>
+          </table></div>
+        </div>
       </section>
 
       <!-- Survey questions -->
@@ -162,10 +220,12 @@
       document.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== b.dataset.tab));
       if (b.dataset.tab === 'customers') loadCustomers();
       if (b.dataset.tab === 'dash') loadStats();
+      if (b.dataset.tab === 'sms') loadSms();
     });
 
     // ---- Dashboard
-    const likertColors = ['#ef4444', '#f97316', '#a3a3a3', '#84cc16', '#22c55e'];
+    const likertColors = ['#b42318', '#e07b39', '#9b9384', '#7aa33a', '#2f7d32'];
+    const likertNames = ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'];
     async function loadStats() {
       const s = await api('/api/admin/stats');
       const conv = s.surveys ? Math.round((s.customers / s.surveys) * 100) : 0;
@@ -173,10 +233,26 @@
         ['Surveys completed', s.surveys], ['Wheel spins', s.spins], ['Customers captured', s.customers],
         ['Survey → contact', conv + '%'], ['Vouchers redeemed', s.redeemed], ['Birthdays this month', s.birthdaysThisMonth],
       ].map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
-      $('surveyTbl').innerHTML = '<thead><tr><th>Question</th><th>Avg</th><th>Responses</th><th>Distribution</th></tr></thead><tbody>' +
+      $('legend').innerHTML = likertNames.map((n, i) => `<span><i style="background:${likertColors[i]}"></i>${i + 1} ${n}</span>`).join('');
+      $('surveyTbl').innerHTML = '<thead><tr><th>Question</th><th>Avg / 5</th><th>Responses</th><th>Answers (1 → 5)</th><th>Distribution</th></tr></thead><tbody>' +
         s.survey.map((q) => {
           const t = q.dist.reduce((a, b) => a + b, 0) || 1;
-          return `<tr><td>${esc(q.question)}</td><td><b>${q.avg ?? '–'}</b></td><td>${q.n}</td><td><div class="dist">${q.dist.map((d, i) => `<i title="${i + 1}: ${d}" style="width:${(d / t) * 100}%;background:${likertColors[i]}"></i>`).join('')}</div></td></tr>`;
+          return `<tr><td>${esc(q.question)}</td><td><b style="font-size:18px">${q.avg ?? '–'}</b></td><td>${q.n}</td>
+            <td><div class="cnt">${q.dist.map((d, i) => `<span style="background:${likertColors[i]}" title="${likertNames[i]}">${d}</span>`).join('')}</div></td>
+            <td><div class="dist">${q.dist.map((d, i) => `<i title="${likertNames[i]}: ${d}" style="width:${(d / t) * 100}%;background:${likertColors[i]}"></i>`).join('')}</div></td></tr>`;
+        }).join('') + '</tbody>';
+      $('comments').innerHTML = s.comments.length
+        ? s.comments.map((c) => `<div class="comment">${esc(c.c)}<small>${esc(c.created_at)} UTC</small></div>`).join('')
+        : 'No comments yet.';
+      $('stockTbl').innerHTML = '<thead><tr><th>Gift</th><th>Win %</th><th>Won</th><th>Claimed</th><th>Redeemed</th><th>Stock left</th><th></th></tr></thead><tbody>' +
+        s.gifts.map((g) => {
+          const total = g.stock === null ? null : g.stock + g.issued;
+          const left = g.stock === null ? '<b>Unlimited</b>' : `<b style="font-size:18px">${g.stock}</b> <span class="muted">of ${total}</span>`;
+          const badge = !g.active ? '<span class="badge">Off</span>' : g.stock === 0 ? '<span class="badge red">Out of stock</span>'
+            : g.stock !== null && g.stock <= Math.max(5, total * 0.1) ? '<span class="badge red">Low</span>' : '<span class="badge green">OK</span>';
+          const bar = g.stock === null ? '' : `<div class="stockbar"><i style="width:${total ? (g.stock / total) * 100 : 0}%"></i></div>`;
+          return `<tr><td><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${esc(g.color)};margin-right:8px;vertical-align:-1px;border:1px solid var(--line)"></i><b>${esc(g.label)}</b></td>
+            <td>${g.probability}%</td><td>${g.won}</td><td>${g.issued}</td><td>${g.redeemed}</td><td>${left}${bar}</td><td>${badge}</td></tr>`;
         }).join('') + '</tbody>';
     }
     $('openToggle').onchange = async (e) => {
@@ -248,12 +324,64 @@
     }
 
     // ---- Redeem
+    async function lookup() {
+      const code = $('rcode').value.trim(); $('vinfo').innerHTML = ''; $('redeemMsg').textContent = '';
+      if (!code) return;
+      try {
+        const v = await api('/api/admin/voucher/' + encodeURIComponent(code));
+        const today = new Date().toISOString().slice(0, 10);
+        const st = v.redeemed_at ? `<span class="badge red">Already redeemed ${esc(v.redeemed_at)}</span>` : v.expires_at < today ? `<span class="badge red">Expired ${esc(v.expires_at)}</span>` : '<span class="badge green">Valid</span>';
+        $('vinfo').innerHTML = `<div class="comment" style="margin-top:12px"><div style="font-size:22px;font-weight:800;color:var(--gold)">${esc(v.prize_label)}</div>
+          ${esc(v.name || 'No name')} · ${esc(v.phone)}<br/>Valid until ${esc(v.expires_at)} &nbsp; ${st}</div>`;
+      } catch (ex) { $('redeemMsg').textContent = ex.message; }
+    }
+    $('lookup').onclick = lookup;
     $('redeemForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const m = $('redeemMsg'); m.textContent = '';
-      try { const r = await api('/api/admin/redeem', { code: $('rcode').value }); m.innerHTML = `<span class="ok">✓ Redeemed: ${esc(r.prize)}</span>`; $('rcode').value = ''; }
+      try { const r = await api('/api/admin/redeem', { code: $('rcode').value }); $('vinfo').innerHTML = ''; m.innerHTML = `<span class="ok" style="font-size:18px">✓ Redeemed: ${esc(r.prize)}. Give the customer their gift.</span>`; $('rcode').value = ''; }
       catch (ex) { m.textContent = ex.message; }
     });
+    // Opened from a coupon QR code: /admin?redeem=KR-XXXXXX
+    const qrCode = new URLSearchParams(location.search).get('redeem');
+    function openRedeemFromQr() {
+      if (!qrCode) return;
+      document.querySelector('[data-tab=redeem]').click();
+      $('rcode').value = qrCode.toUpperCase();
+      lookup();
+    }
+
+    // ---- SMS
+    async function loadSms() {
+      const r = await api('/api/admin/sms');
+      const st = r.status;
+      const names = { test: 'Test mode (messages are logged, not sent)', notifylk: 'Notify.lk', textlk: 'Text.lk', twilio: 'Twilio' };
+      $('smsStatus').innerHTML = `<p style="margin:0">Provider: <b>${esc(names[st.provider] || st.provider)}</b> ${st.ready && st.provider !== 'test' ? '<span class="badge green">Connected</span>' : st.provider === 'test' ? '<span class="badge">Test mode</span>' : '<span class="badge red">Not ready</span>'}
+        ${st.sender ? `· Sender ID <b>${esc(st.sender)}</b>` : ''}</p>
+        ${st.error ? `<p class="err">${esc(st.error)}</p>` : ''}
+        ${st.missing && st.missing.length ? `<p class="err">Missing Railway variables: ${st.missing.map(esc).join(', ')}</p>` : ''}
+        ${st.provider === 'test' ? '<p class="muted" style="font-size:14px;margin-bottom:0">To send real SMS, add your SMS provider details as Railway variables (see the README) and redeploy.</p>' : ''}`;
+      $('smsOnClaim').checked = r.onClaim; $('smsTpl').value = r.template; smsLen();
+      $('smsCounts').textContent = `· ${r.sent} OK, ${r.failed} failed`;
+      $('smsRows').innerHTML = r.log.map((l) => `<tr><td>${esc(l.created_at)}</td><td>${esc(l.phone)}</td><td>${esc(l.kind)}</td>
+        <td>${l.ok ? (l.provider === 'test' ? '<span class="badge">Logged (test)</span>' : '<span class="badge green">Sent</span>') : `<span class="badge red" title="${esc(l.detail)}">Failed</span><br/><small class="muted">${esc(l.detail)}</small>`}</td>
+        <td style="max-width:380px">${esc(l.message)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No SMS yet.</td></tr>';
+    }
+    function smsLen() { const n = $('smsTpl').value.length; $('smsLen').textContent = `${n} characters (about ${Math.max(1, Math.ceil(n / 153))} SMS with real details)`; }
+    $('smsTpl').oninput = smsLen;
+    $('saveSms').onclick = async () => {
+      $('smsTplMsg').textContent = '';
+      try { await api('/api/admin/sms', { template: $('smsTpl').value, onClaim: $('smsOnClaim').checked }, 'PUT'); $('smsTplMsg').innerHTML = '<span class="ok">Saved ✓</span>'; }
+      catch (e) { $('smsTplMsg').textContent = e.message; }
+    };
+    $('sendTest').onclick = async () => {
+      const out = $('testMsgOut'); out.textContent = 'Sending…';
+      try {
+        const r = await api('/api/admin/sms/test', { phone: $('testPhone').value, message: $('testMsg').value });
+        out.innerHTML = r.provider === 'test' ? '<span class="ok">✓ Logged in test mode. Nothing was sent to the phone. Connect a provider to send for real.</span>' : '<span class="ok">✓ Sent. Check the phone.</span>';
+      } catch (e) { out.textContent = 'Failed: ' + e.message; }
+      loadSms();
+    };
 
     // ---- Survey questions
     $('saveQ').onclick = async () => {
@@ -262,7 +390,7 @@
       catch (e) { $('qMsg').textContent = e.message; }
     };
 
-    function loadAll() { loadStats(); loadGifts(); }
+    function loadAll() { loadStats(); loadGifts(); openRedeemFromQr(); }
     api('/api/admin/prizes').then(showApp).catch(() => showLogin());
   </script>
 </body>

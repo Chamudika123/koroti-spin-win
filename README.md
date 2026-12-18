@@ -22,6 +22,23 @@ A mobile-first campaign site for collecting customer mobile numbers and birthday
 - One spin per visitor (refreshing shows the same result) and one gift per mobile number.
 - Sri Lankan numbers like `0771234567` are saved as `+94771234567`.
 
+## Voucher QR code
+Each coupon shows a QR code. Staff scan it with their phone camera; it opens `/admin?redeem=KR-XXXXXX`
+(log in once), shows the gift, name and number, and they tap **Mark as redeemed**. A voucher can only be redeemed once.
+
+## SMS
+The voucher is sent by SMS when a customer claims (toggle and message text in Admin → SMS, which also has a **Send test SMS** button and a log).
+Choose a provider with Railway variables, then redeploy:
+
+| Provider | Variables |
+|---|---|
+| Test mode (default) | none – messages are only logged, nothing is sent |
+| Notify.lk | `SMS_PROVIDER=notifylk`, `NOTIFYLK_USER_ID`, `NOTIFYLK_API_KEY`, `SMS_SENDER_ID` (use `NotifyDEMO` while testing) |
+| Text.lk | `SMS_PROVIDER=textlk`, `TEXTLK_API_KEY`, `SMS_SENDER_ID` |
+| Twilio | `SMS_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` |
+
+Optional: `PUBLIC_URL` (e.g. your custom domain) for links in SMS and QR codes.
+
 ## Run it
 Requires Node.js 22.13 or newer (uses Node's built-in SQLite, no database server needed).
 

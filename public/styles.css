@@ -146,3 +146,6 @@ footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 3
 
 .confetti { position: fixed; top: -10px; width: 8px; height: 14px; z-index: 50; pointer-events: none; animation: fall linear forwards; }
 @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+
+.voucher .qr { margin: 18px auto 0; width: 180px; padding: 10px; background: #fff; border-radius: 14px; box-shadow: 0 0 0 3px var(--gold2); }
+.voucher .qr img { display: block; width: 100%; height: auto; }
