@@ -121,7 +121,7 @@ const DEFAULT_PARTNER = {
     'Kalubowila | Dehiwala-Mount Lavinia | 0112 764 081',
     'Pelawatte | Battaramulla | 0112 785 510',
   ].join('\n'),
-  ubereats: 'Ordering on Uber Eats? Order from Great Wall Restaurant and add your voucher code in the order note to get your gift.',
+  ubereats: 'Ordering on Uber Eats? Order from Great Wall Restaurant and enter the promo code at checkout.',
 };
 // v2: Colombo 7 main branch + other branches + Uber Eats (replaces the first, wrong address)
 if (!getSetting('partner_v2', false)) {
@@ -129,6 +129,14 @@ if (!getSetting('partner_v2', false)) {
   setSetting('partner_v2', true);
 }
 try { db.exec('ALTER TABLE vouchers ADD COLUMN redeemed_via TEXT'); } catch (e) { /* already there */ }
+try { db.exec('ALTER TABLE prizes ADD COLUMN ubereats_code TEXT'); } catch (e) { /* already there */ }
+// v3: Uber Eats redemption is by promo code (set per gift in Admin → Gifts)
+if (!getSetting('partner_v3', false)) {
+  const p = getSetting('partner', DEFAULT_PARTNER);
+  p.ubereats = DEFAULT_PARTNER.ubereats;
+  setSetting('partner', p);
+  setSetting('partner_v3', true);
+}
 
 // Wipe all customer/test data (keeps gifts, questions and settings). Backs up the DB file first.
 function resetCustomerData(reason) {
@@ -341,7 +349,7 @@ app.get('/api/voucher/:code/qr.svg', async (req, res) => {
 });
 
 app.get('/api/voucher/:code', (req, res) => {
-  const v = db.prepare(`SELECT v.code, v.prize_label, v.issued_at, v.expires_at, v.redeemed_at, p.description, c.name
+  const v = db.prepare(`SELECT v.code, v.prize_label, v.issued_at, v.expires_at, v.redeemed_at, p.description, p.ubereats_code, c.name
                         FROM vouchers v JOIN prizes p ON p.id=v.prize_id JOIN customers c ON c.id=v.customer_id
                         WHERE v.code=?`).get(String(req.params.code).toUpperCase());
   if (!v) return res.status(404).json({ error: 'Voucher not found' });
@@ -392,12 +400,13 @@ app.put('/api/admin/prizes', requireAdmin, (req, res) => {
     if (p.active) total += prob;
   }
   if (Math.abs(total - 100) > 0.01) return res.status(400).json({ error: `Winning % of active gifts must add up to 100 (now ${total}).` });
-  const up = db.prepare('UPDATE prizes SET label=?,description=?,probability=?,stock=?,valid_days=?,color=?,active=? WHERE slot=?');
+  const up = db.prepare('UPDATE prizes SET label=?,description=?,probability=?,stock=?,valid_days=?,color=?,active=?,ubereats_code=? WHERE slot=?');
   db.exec('BEGIN');
   list.forEach((p, i) => {
     const stock = p.stock === '' || p.stock === null || p.stock === undefined ? null : Math.max(0, parseInt(p.stock, 10) || 0);
     up.run(String(p.label).trim().slice(0, 24), String(p.description || '').slice(0, 140), Number(p.probability), stock,
-      Math.max(1, parseInt(p.valid_days, 10) || 30), /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : '#f59e0b', p.active ? 1 : 0, i);
+      Math.max(1, parseInt(p.valid_days, 10) || 30), /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : '#f59e0b', p.active ? 1 : 0,
+      String(p.ubereats_code || '').trim().toUpperCase().slice(0, 30) || null, i);
   });
   db.exec('COMMIT');
   res.json({ ok: true });

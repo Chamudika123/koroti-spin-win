@@ -62,7 +62,10 @@
           const [n, a, t] = l.split('|').map((x) => (x || '').trim());
           return `<div class="branch"><b>📍 ${escapeHtml(n)}</b>${a ? `<span>${escapeHtml(a)}</span>` : ''}${t ? `<a href="tel:${escapeHtml(t.replace(/[^+\d]/g, ''))}">📞 ${escapeHtml(t)}</a>` : ''}</div>`;
         }).join('');
-        if (p.ubereats) { document.getElementById('pUberText').textContent = p.ubereats; document.getElementById('pUber').classList.remove('hidden'); }
+        if (v.ubereats_code) {
+          document.getElementById('pUberText').innerHTML = `${escapeHtml(p.ubereats || 'Ordering on Uber Eats? Enter the promo code at checkout.')}<br/>Promo code: <b class="promo">${escapeHtml(v.ubereats_code)}</b>`;
+          document.getElementById('pUber').classList.remove('hidden');
+        }
         const web = document.getElementById('pWeb');
         if (p.web) { web.textContent = '🌐 ' + p.web; web.href = /^https?:/.test(p.web) ? p.web : 'https://' + p.web; } else web.remove();
         const ph = document.getElementById('pPhone');

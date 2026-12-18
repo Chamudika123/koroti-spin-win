@@ -109,10 +109,11 @@
       <section data-pane="gifts" class="hidden">
         <div class="card">
           <h3>Wheel gifts</h3>
-          <p class="muted" style="margin-top:0">Set the 6 gifts on the wheel and the chance of winning each one. Active gifts' winning % must add up to 100. Leave <b>Stock</b> empty for unlimited; when a gift's stock hits 0 it stops being drawn and the others share its chance.</p>
+          <p class="muted" style="margin-top:0">Set the 6 gifts on the wheel and the chance of winning each one. Active gifts' winning % must add up to 100. Leave <b>Stock</b> empty for unlimited; when a gift's stock hits 0 it stops being drawn and the others share its chance.
+            <b>Uber Eats promo code</b>: the code you created for this gift in Uber Eats Manager. It's shown on the customer's coupon; leave empty if the gift can't be redeemed on Uber Eats.</p>
           <div class="bar" id="oddsBar" style="margin:12px 0"></div>
           <div class="tbl"><table>
-            <thead><tr><th>#</th><th>Colour</th><th>Gift name (on wheel)</th><th>Description</th><th>Win %</th><th>Stock left</th><th>Valid days</th><th>Active</th><th>Issued / Redeemed</th></tr></thead>
+            <thead><tr><th>#</th><th>Colour</th><th>Gift name (on wheel)</th><th>Description</th><th>Win %</th><th>Stock left</th><th>Valid days</th><th>Uber Eats promo code</th><th>Active</th><th>Issued / Redeemed</th></tr></thead>
             <tbody id="giftRows"></tbody>
           </table></div>
           <div class="row" style="margin-top:14px">
@@ -309,6 +310,7 @@
           <td style="width:90px"><input type="number" data-k="probability" value="${g.probability}" min="0" max="100" step="0.1" /></td>
           <td style="width:100px"><input type="number" data-k="stock" value="${g.stock ?? ''}" min="0" placeholder="∞" /></td>
           <td style="width:90px"><input type="number" data-k="valid_days" value="${g.valid_days}" min="1" /></td>
+          <td style="width:150px"><input type="text" data-k="ubereats_code" value="${esc(g.ubereats_code || '')}" maxlength="30" placeholder="e.g. KOROTI15" style="text-transform:uppercase" /></td>
           <td><input type="checkbox" data-k="active" ${g.active ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--gold)" /></td>
           <td>${g.issued} / ${g.redeemed}</td>
         </tr>`).join('');
