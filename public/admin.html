@@ -33,6 +33,15 @@
     .dist { display: flex; height: 12px; border-radius: 6px; overflow: hidden; min-width: 160px; }
     .dist i { display: block; height: 100%; }
     .switch { display: flex; align-items: center; gap: 10px; }
+    .scanner { position: relative; width: 100%; aspect-ratio: 1; background: #000; border-radius: 16px; overflow: hidden; }
+    .scanner video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .scan-frame { position: absolute; inset: 18%; border: 3px solid var(--gold3); border-radius: 18px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); pointer-events: none; }
+    .scan-idle { position: absolute; inset: 0; display: grid; place-items: center; font-size: 56px; color: var(--gold3); background: #000; }
+    .result { margin-top: 14px; border-radius: 16px; padding: 18px; text-align: center; color: #fff; }
+    .result.ok { background: #2f7d32; } .result.no { background: #b42318; } .result.warn { background: #a15c07; }
+    .result .big { font-size: 24px; font-weight: 800; letter-spacing: .5px; }
+    .result .gift { font-size: 30px; font-weight: 800; margin: 6px 0; }
+    .result .btn { background: #fff; color: #1b170f; }
     .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-muted); margin: 8px 0; }
     .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
     .cnt { display: grid; grid-template-columns: repeat(5, 34px); gap: 4px; }
@@ -66,9 +75,9 @@
         <button data-tab="dash" class="on">Dashboard</button>
         <button data-tab="gifts">Gifts &amp; winning %</button>
         <button data-tab="customers">Customers</button>
-        <button data-tab="redeem">Redeem voucher</button>
+        <button data-tab="redeem">📷 Scan &amp; redeem</button>
         <button data-tab="sms">SMS</button>
-        <button data-tab="survey">Survey questions</button>
+        <button data-tab="survey">Settings</button>
       </div>
 
       <!-- Dashboard -->
@@ -132,18 +141,30 @@
         </div>
       </section>
 
-      <!-- Redeem -->
+      <!-- Scan & redeem -->
       <section data-pane="redeem" class="hidden">
-        <form class="card" id="redeemForm" style="max-width:480px">
-          <h3>Redeem a voucher at the counter</h3>
-          <p class="muted" style="margin-top:0;font-size:14px">Scan the QR code on the customer's coupon with your phone camera, or type the code.</p>
-          <label class="field" for="rcode">Voucher code</label>
-          <div class="row"><input type="text" id="rcode" placeholder="KR-XXXXXX" style="text-transform:uppercase;font-family:ui-monospace,monospace;letter-spacing:2px" />
-            <button type="button" class="btn sm dark" id="lookup" style="flex:0 0 auto">Check</button></div>
+        <div class="card" style="max-width:520px">
+          <h3>Scan coupon QR</h3>
+          <p class="muted" style="margin-top:0;font-size:14px">Point the camera at the QR code on the customer's coupon. You'll see straight away if the gift was already collected.</p>
+          <div class="scanner" id="scanBox">
+            <video id="video" playsinline muted></video>
+            <div class="scan-frame"></div>
+            <div class="scan-idle" id="scanIdle">📷</div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button type="button" class="btn" id="scanStart" style="margin-top:0">Start scanner</button>
+            <button type="button" class="btn ghost hidden" id="scanStop" style="margin-top:0;color:var(--ink);border-color:var(--line)">Stop</button>
+          </div>
+          <div class="err" id="scanErr"></div>
+
           <div id="vinfo"></div>
-          <div class="err" id="redeemMsg"></div>
-          <button class="btn" id="redeemBtn">Mark as redeemed</button>
-        </form>
+
+          <form id="redeemForm" style="margin-top:14px">
+            <label class="field" for="rcode">Or type the voucher code</label>
+            <div class="row"><input type="text" id="rcode" placeholder="KR-XXXXXX" style="text-transform:uppercase;font-family:ui-monospace,monospace;letter-spacing:2px" />
+              <button class="btn sm dark" id="lookup" style="flex:0 0 auto">Check</button></div>
+          </form>
+        </div>
       </section>
 
       <!-- SMS -->
@@ -190,10 +211,25 @@
           <div class="err" id="qMsg"></div>
           <button class="btn sm" id="saveQ" style="margin-top:10px">Save questions</button>
         </div>
+        <div class="card">
+          <h3>Coupon footer (partner restaurant)</h3>
+          <p class="muted" style="margin-top:0;font-size:14px">Shown at the bottom of every customer's coupon with the Great Wall logo.</p>
+          <div id="partnerFields"></div>
+          <div class="err" id="partnerMsg"></div>
+          <button class="btn sm" id="savePartner" style="margin-top:10px">Save footer</button>
+        </div>
+        <div class="card" style="border-color:#b42318">
+          <h3 style="color:#b42318">Delete all customer data</h3>
+          <p class="muted" style="margin-top:0;font-size:14px">Deletes every customer, phone number, birthday, voucher, survey answer and SMS log. Gift settings, questions and the footer stay. Limited stock goes back to full. A backup copy of the database is kept on the server. Use this to clear test data before the event.</p>
+          <div class="row"><input type="text" id="resetConfirm" placeholder="Type DELETE to confirm" />
+            <button class="btn sm" id="resetBtn" style="flex:0 0 auto;background:#b42318;color:#fff">Delete all customer data</button></div>
+          <div class="err" id="resetMsg"></div>
+        </div>
       </section>
     </div>
   </div>
 
+  <script src="/vendor/jsQR.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -219,6 +255,7 @@
       document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
       document.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== b.dataset.tab));
       if (b.dataset.tab === 'customers') loadCustomers();
+      if (b.dataset.tab !== 'redeem' && typeof stopScan === 'function') stopScan();
       if (b.dataset.tab === 'dash') loadStats();
       if (b.dataset.tab === 'sms') loadSms();
     });
@@ -231,7 +268,7 @@
       const conv = s.surveys ? Math.round((s.customers / s.surveys) * 100) : 0;
       $('kpis').innerHTML = [
         ['Surveys completed', s.surveys], ['Wheel spins', s.spins], ['Customers captured', s.customers],
-        ['Survey → contact', conv + '%'], ['Vouchers redeemed', s.redeemed], ['Birthdays this month', s.birthdaysThisMonth],
+        ['Survey → contact', conv + '%'], ['Gifts collected at outlet', s.redeemed], ['Birthdays this month', s.birthdaysThisMonth],
       ].map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
       $('legend').innerHTML = likertNames.map((n, i) => `<span><i style="background:${likertColors[i]}"></i>${i + 1} ${n}</span>`).join('');
       $('surveyTbl').innerHTML = '<thead><tr><th>Question</th><th>Avg / 5</th><th>Responses</th><th>Answers (1 → 5)</th><th>Distribution</th></tr></thead><tbody>' +
@@ -244,7 +281,7 @@
       $('comments').innerHTML = s.comments.length
         ? s.comments.map((c) => `<div class="comment">${esc(c.c)}<small>${esc(c.created_at)} UTC</small></div>`).join('')
         : 'No comments yet.';
-      $('stockTbl').innerHTML = '<thead><tr><th>Gift</th><th>Win %</th><th>Won</th><th>Claimed</th><th>Redeemed</th><th>Stock left</th><th></th></tr></thead><tbody>' +
+      $('stockTbl').innerHTML = '<thead><tr><th>Gift</th><th>Win %</th><th>Won</th><th>Claimed online</th><th>Collected</th><th>Stock left</th><th></th></tr></thead><tbody>' +
         s.gifts.map((g) => {
           const total = g.stock === null ? null : g.stock + g.issued;
           const left = g.stock === null ? '<b>Unlimited</b>' : `<b style="font-size:18px">${g.stock}</b> <span class="muted">of ${total}</span>`;
@@ -319,36 +356,92 @@
       $('custRows').innerHTML = rows.map((r) => `<tr>
         <td>${esc(r.name) || '<span class="muted">–</span>'}</td><td>${esc(r.phone)}</td><td>${esc(r.birthday)}</td>
         <td>${r.marketing_consent ? '✓' : '–'}</td><td>${esc(r.prize_label)}</td><td style="font-family:monospace">${esc(r.code)}</td>
-        <td>${r.redeemed_at ? '<span class="badge green">Redeemed</span>' : r.expires_at < today ? '<span class="badge red">Expired</span>' : '<span class="badge">Unused</span>'}</td>
+        <td>${r.redeemed_at ? '<span class="badge green">Collected ✓</span>' : r.expires_at < today ? '<span class="badge red">Expired</span>' : '<span class="badge">Not collected</span>'}</td>
         <td>${esc(r.created_at.slice(0, 10))}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No customers yet.</td></tr>';
     }
 
-    // ---- Redeem
-    async function lookup() {
-      const code = $('rcode').value.trim(); $('vinfo').innerHTML = ''; $('redeemMsg').textContent = '';
+    // ---- Scan & redeem
+    const extractCode = (text) => { const m = String(text).toUpperCase().match(/KR-[A-Z0-9]{6}/); return m ? m[0] : null; };
+    async function lookup(codeArg) {
+      const raw = codeArg || $('rcode').value;
+      const code = extractCode(raw) || String(raw).trim().toUpperCase();
+      $('vinfo').innerHTML = ''; $('scanErr').textContent = '';
       if (!code) return;
       try {
         const v = await api('/api/admin/voucher/' + encodeURIComponent(code));
         const today = new Date().toISOString().slice(0, 10);
-        const st = v.redeemed_at ? `<span class="badge red">Already redeemed ${esc(v.redeemed_at)}</span>` : v.expires_at < today ? `<span class="badge red">Expired ${esc(v.expires_at)}</span>` : '<span class="badge green">Valid</span>';
-        $('vinfo').innerHTML = `<div class="comment" style="margin-top:12px"><div style="font-size:22px;font-weight:800;color:var(--gold)">${esc(v.prize_label)}</div>
-          ${esc(v.name || 'No name')} · ${esc(v.phone)}<br/>Valid until ${esc(v.expires_at)} &nbsp; ${st}</div>`;
-      } catch (ex) { $('redeemMsg').textContent = ex.message; }
+        const who = `${esc(v.name || 'No name')} · ${esc(v.phone)} · <span style="font-family:monospace">${esc(v.code)}</span>`;
+        if (v.redeemed_at) {
+          $('vinfo').innerHTML = `<div class="result no"><div class="big">❌ ALREADY COLLECTED</div><div class="gift">${esc(v.prize_label)}</div>
+            <div>This QR was already scanned on <b>${esc(new Date(v.redeemed_at.replace(' ', 'T') + 'Z').toLocaleString())}</b>. Do not give the gift again.</div><div style="margin-top:8px;opacity:.9">${who}</div></div>`;
+        } else if (v.expires_at < today) {
+          $('vinfo').innerHTML = `<div class="result warn"><div class="big">⚠️ EXPIRED</div><div class="gift">${esc(v.prize_label)}</div>
+            <div>Expired on ${esc(v.expires_at)}.</div><div style="margin-top:8px;opacity:.9">${who}</div></div>`;
+        } else {
+          $('vinfo').innerHTML = `<div class="result ok"><div class="big">✅ NOT COLLECTED YET</div><div class="gift">${esc(v.prize_label)}</div>
+            <div style="opacity:.9">${who}<br/>Valid until ${esc(v.expires_at)}</div>
+            <button class="btn" id="giveBtn">Give gift &amp; mark as collected</button></div>`;
+          $('giveBtn').onclick = async () => {
+            try {
+              const r = await api('/api/admin/redeem', { code: v.code });
+              $('vinfo').innerHTML = `<div class="result ok"><div class="big">🎁 DONE</div><div class="gift">${esc(r.prize)}</div><div>Marked as collected. Give the customer their gift.</div></div>`;
+              loadStats();
+            } catch (ex) { $('scanErr').textContent = ex.message; }
+          };
+        }
+        $('vinfo').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (ex) {
+        $('vinfo').innerHTML = `<div class="result no"><div class="big">❓ NOT A KO ROTI VOUCHER</div><div>${esc(ex.message)} (${esc(code)})</div></div>`;
+      }
     }
-    $('lookup').onclick = lookup;
-    $('redeemForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const m = $('redeemMsg'); m.textContent = '';
-      try { const r = await api('/api/admin/redeem', { code: $('rcode').value }); $('vinfo').innerHTML = ''; m.innerHTML = `<span class="ok" style="font-size:18px">✓ Redeemed: ${esc(r.prize)}. Give the customer their gift.</span>`; $('rcode').value = ''; }
-      catch (ex) { m.textContent = ex.message; }
-    });
+    $('redeemForm').addEventListener('submit', (e) => { e.preventDefault(); stopScan(); lookup(); });
+
+    let stream = null, scanTimer = null;
+    const scanCanvas = document.createElement('canvas');
+    async function startScan() {
+      $('scanErr').textContent = ''; $('vinfo').innerHTML = '';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('scanErr').textContent = 'This browser cannot use the camera. Type the code instead.'; return; }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      } catch (e) { $('scanErr').textContent = 'Camera blocked. Allow camera access for this site in your browser settings, then try again.'; return; }
+      const video = $('video'); video.srcObject = stream; await video.play();
+      $('scanIdle').classList.add('hidden'); $('scanStart').classList.add('hidden'); $('scanStop').classList.remove('hidden');
+      const detector = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+      const tick = async () => {
+        if (!stream) return;
+        let text = null;
+        try {
+          if (detector) { const r = await detector.detect(video); if (r.length) text = r[0].rawValue; }
+          if (!text && window.jsQR && video.videoWidth) {
+            const w = 480, h = Math.round((video.videoHeight / video.videoWidth) * 480);
+            scanCanvas.width = w; scanCanvas.height = h;
+            const c = scanCanvas.getContext('2d', { willReadFrequently: true }); c.drawImage(video, 0, 0, w, h);
+            const r = jsQR(c.getImageData(0, 0, w, h).data, w, h); if (r) text = r.data;
+          }
+        } catch (e) {}
+        if (text) { if (navigator.vibrate) navigator.vibrate(120); stopScan(); $('rcode').value = extractCode(text) || text; lookup(text); return; }
+        scanTimer = setTimeout(tick, 200);
+      };
+      tick();
+    }
+    function stopScan() {
+      clearTimeout(scanTimer);
+      const was = !!stream;
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+      $('scanIdle').classList.remove('hidden'); $('scanStart').classList.remove('hidden'); $('scanStop').classList.add('hidden');
+      if (was) $('scanStart').textContent = 'Scan next coupon';
+    }
+    $('scanStart').onclick = startScan;
+    $('scanStop').onclick = stopScan;
+
     // Opened from a coupon QR code: /admin?redeem=KR-XXXXXX
     const qrCode = new URLSearchParams(location.search).get('redeem');
     function openRedeemFromQr() {
       if (!qrCode) return;
       document.querySelector('[data-tab=redeem]').click();
       $('rcode').value = qrCode.toUpperCase();
-      lookup();
+      lookup(qrCode);
     }
 
     // ---- SMS
@@ -390,7 +483,23 @@
       catch (e) { $('qMsg').textContent = e.message; }
     };
 
-    function loadAll() { loadStats(); loadGifts(); openRedeemFromQr(); }
+    const partnerLabels = { name: 'Restaurant name', address: 'Location', phone: 'Contact number', email: 'Email', web: 'Web address' };
+    async function loadPartner() {
+      const p = await api('/api/admin/partner');
+      $('partnerFields').innerHTML = Object.entries(partnerLabels).map(([k, l]) =>
+        `<label class="field" for="p_${k}">${l}</label><input type="text" id="p_${k}" value="${esc(p[k])}" maxlength="120" />`).join('');
+    }
+    $('savePartner').onclick = async () => {
+      $('partnerMsg').textContent = '';
+      const body = {}; Object.keys(partnerLabels).forEach((k) => (body[k] = $('p_' + k).value));
+      try { await api('/api/admin/partner', body, 'PUT'); $('partnerMsg').innerHTML = '<span class="ok">Saved ✓</span>'; } catch (e) { $('partnerMsg').textContent = e.message; }
+    };
+    $('resetBtn').onclick = async () => {
+      $('resetMsg').textContent = '';
+      try { await api('/api/admin/reset', { confirm: $('resetConfirm').value.trim() }); $('resetConfirm').value = ''; $('resetMsg').innerHTML = '<span class="ok">All customer data deleted ✓</span>'; loadStats(); loadGifts(); }
+      catch (e) { $('resetMsg').textContent = e.message; }
+    };
+    function loadAll() { loadPartner(); loadStats(); loadGifts(); openRedeemFromQr(); }
     api('/api/admin/prizes').then(showApp).catch(() => showLogin());
   </script>
 </body>

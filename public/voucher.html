@@ -23,6 +23,19 @@
       <h3>See you at the Drone Show! 🚁✨</h3>
       <p class="muted" style="margin:0">Watch out for a birthday surprise from Ko roti.</p>
     </div>
+
+    <div class="partner hidden" id="partner">
+      <div class="partner-logo"><img src="/img/greatwall-logo.png" alt="Great Wall Restaurant" /></div>
+      <div class="partner-info">
+        <div class="partner-name" id="pName"></div>
+        <div id="pAddr"></div>
+        <a id="pWeb" target="_blank" rel="noopener"></a>
+      </div>
+      <div class="partner-strip">
+        <a id="pPhone"></a>
+        <a id="pEmail"></a>
+      </div>
+    </div>
     <footer>© Ko roti · One voucher per customer. Cannot be exchanged for cash.</footer>
   </div>
   <script src="/common.js"></script>
@@ -41,6 +54,18 @@
         <div class="code">${escapeHtml(v.code)}</div><br />
         ${status}
         <div class="desc" style="margin-top:10px;font-size:14px">Valid until <b style="color:#fff">${escapeHtml(v.expires_at)}</b></div>`;
+      const p = v.partner || {};
+      if (p.name || p.phone || p.address) {
+        document.getElementById('pName').textContent = p.name || '';
+        document.getElementById('pAddr').textContent = p.address ? '📍 ' + p.address : '';
+        const web = document.getElementById('pWeb');
+        if (p.web) { web.textContent = '🌐 ' + p.web; web.href = /^https?:/.test(p.web) ? p.web : 'https://' + p.web; } else web.remove();
+        const ph = document.getElementById('pPhone');
+        if (p.phone) { ph.textContent = '📞 ' + p.phone; ph.href = 'tel:' + p.phone.replace(/[^+\d]/g, ''); } else ph.remove();
+        const em = document.getElementById('pEmail');
+        if (p.email) { em.textContent = '✉️ ' + p.email; em.href = 'mailto:' + p.email; } else em.remove();
+        document.getElementById('partner').classList.remove('hidden');
+      }
       if (!v.redeemed_at && !expired && sessionStorage.getItem('kr_celebrated') !== v.code) {
         confetti(); sessionStorage.setItem('kr_celebrated', v.code);
       }

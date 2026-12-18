@@ -149,3 +149,13 @@ footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 3
 
 .voucher .qr { margin: 18px auto 0; width: 180px; padding: 10px; background: #fff; border-radius: 14px; box-shadow: 0 0 0 3px var(--gold2); }
 .voucher .qr img { display: block; width: 100%; height: auto; }
+
+/* Partner (Great Wall Restaurant) footer on the coupon */
+.partner { border-radius: var(--radius); overflow: hidden; background: #000; border: 1px solid rgba(255,255,255,.12); margin-top: 6px; text-align: center; }
+.partner-logo { padding: 18px 16px 6px; }
+.partner-logo img { height: 74px; width: auto; }
+.partner-info { color: #f3f3f3; padding: 4px 16px 16px; font-size: 14px; line-height: 1.7; }
+.partner-name { font-weight: 700; font-size: 16px; }
+.partner-info a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.partner-strip { background: #c8191e; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; padding: 12px 14px; }
+.partner-strip a { color: #fff; text-decoration: none; font-weight: 600; font-size: 15px; }

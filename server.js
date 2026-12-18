@@ -110,6 +110,35 @@ const DEFAULT_SMS_TEMPLATE =
 if (getSetting('sms_template') === undefined) setSetting('sms_template', DEFAULT_SMS_TEMPLATE);
 if (getSetting('sms_on_claim') === undefined) setSetting('sms_on_claim', true);
 
+const DEFAULT_PARTNER = {
+  name: 'Great Wall Restaurant',
+  address: '3 Edward Lane, Colombo 03',
+  phone: '+94 112 767 767',
+  email: 'contact@greatwall.lk',
+  web: 'www.greatwall.lk',
+};
+if (getSetting('partner') === undefined) setSetting('partner', DEFAULT_PARTNER);
+
+// Wipe all customer/test data (keeps gifts, questions and settings). Backs up the DB file first.
+function resetCustomerData(reason) {
+  try {
+    const backup = DB_FILE.replace(/\.db$/, '') + `-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`;
+    db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
+    console.log(`Backup saved to ${backup}`);
+  } catch (e) { console.warn('Backup before reset failed:', e.message); }
+  db.exec('BEGIN');
+  // Put claimed stock back so limited gifts start full again
+  db.exec(`UPDATE prizes SET stock = stock + (SELECT COUNT(*) FROM vouchers v WHERE v.prize_id = prizes.id) WHERE stock IS NOT NULL`);
+  db.exec('DELETE FROM vouchers; DELETE FROM customers; DELETE FROM sessions; DELETE FROM sms_log;');
+  db.exec('COMMIT');
+  console.log(`Customer data reset (${reason})`);
+}
+// One-time reset requested by the campaign owner on 2026-12-18 (clears pre-launch test data)
+if (!getSetting('reset_2026_12_18', false)) {
+  resetCustomerData('one-time pre-launch reset');
+  setSetting('reset_2026_12_18', true);
+}
+
 // One-time move from the first colour set to the Ko roti brand colours (only slots still on the old defaults)
 if (!getSetting('brand_colors_v2', false)) {
   const up = db.prepare('UPDATE prizes SET color=? WHERE slot=? AND lower(color)=?');
@@ -305,7 +334,7 @@ app.get('/api/voucher/:code', (req, res) => {
                         FROM vouchers v JOIN prizes p ON p.id=v.prize_id JOIN customers c ON c.id=v.customer_id
                         WHERE v.code=?`).get(String(req.params.code).toUpperCase());
   if (!v) return res.status(404).json({ error: 'Voucher not found' });
-  res.json(v);
+  res.json({ ...v, partner: getSetting('partner', DEFAULT_PARTNER) });
 });
 
 // ---------- Admin API ----------
@@ -443,6 +472,20 @@ app.post('/api/admin/redeem', requireAdmin, (req, res) => {
   db.prepare("UPDATE vouchers SET redeemed_at=datetime('now') WHERE id=?").run(v.id);
   res.json({ ok: true, prize: v.prize_label });
 });
+
+app.get('/api/admin/partner', requireAdmin, (req, res) => res.json(getSetting('partner', DEFAULT_PARTNER)));
+app.put('/api/admin/partner', requireAdmin, (req, res) => {
+  const p = {};
+  for (const k of Object.keys(DEFAULT_PARTNER)) p[k] = String(req.body[k] || '').trim().slice(0, 120);
+  setSetting('partner', p);
+  res.json({ ok: true });
+});
+app.post('/api/admin/reset', requireAdmin, (req, res) => {
+  if (req.body.confirm !== 'DELETE') return res.status(400).json({ error: 'Type DELETE to confirm.' });
+  resetCustomerData('admin button');
+  res.json({ ok: true });
+});
+app.get('/vendor/jsQR.js', (req, res) => res.sendFile(require.resolve('jsqr/dist/jsQR.js')));
 
 app.get('/api/admin/voucher/:code', requireAdmin, (req, res) => {
   const v = db.prepare(`SELECT v.code, v.prize_label, v.issued_at, v.expires_at, v.redeemed_at, c.name, c.phone
