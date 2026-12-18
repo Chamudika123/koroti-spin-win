@@ -2,8 +2,8 @@
 (function () {
   const sky = document.createElement('div');
   sky.className = 'sky';
-  const colors = ['#ff8a1f', '#ffc933', '#7dd3fc', '#f0abfc', '#ffffff', '#86efac'];
-  for (let i = 0; i < 60; i++) {
+  const colors = ['#e6cf7e', '#c9a73a', '#fbf6e9', '#b99c74', '#ffffff'];
+  for (let i = 0; i < 70; i++) {
     const d = document.createElement('i');
     d.style.left = Math.random() * 100 + '%';
     d.style.top = Math.random() * 70 + '%';
@@ -28,7 +28,7 @@ async function api(url, body, method) {
 }
 
 function confetti() {
-  const colors = ['#ff8a1f', '#ffc933', '#7dd3fc', '#f0abfc', '#86efac', '#fff'];
+  const colors = ['#e6cf7e', '#c9a73a', '#9a7b0a', '#fbf6e9', '#1b170f', '#b99c74'];
   for (let i = 0; i < 120; i++) {
     const c = document.createElement('div');
     c.className = 'confetti';
@@ -39,4 +39,13 @@ function confetti() {
     document.body.appendChild(c);
     setTimeout(() => c.remove(), 5500);
   }
+}
+
+const BRAND_HEADER = (step) => `
+  <div class="logo-badge"><img src="/img/koroti-logo.png" alt="Ko roti" /></div>
+  <div class="tag">Drone Show · Spin &amp; Win</div>
+  <div class="steps">${[1, 2, 3].map((i) => `<b class="${i <= step ? 'on' : ''}"></b>`).join('')}</div>`;
+document.querySelectorAll('header.brand[data-step]').forEach((h) => (h.innerHTML = BRAND_HEADER(Number(h.dataset.step))));
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

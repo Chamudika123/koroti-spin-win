@@ -3,92 +3,136 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0e0c08" />
   <title>Ko roti Drone Show – Spin & Win</title>
+  <link rel="icon" href="/img/koroti-logo.png" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="wrap">
-    <header class="brand">
-      <div class="logo"><span>Ko roti</span></div>
-      <div class="tag">Drone Show Spin &amp; Win</div>
-      <div class="steps"><b class="on"></b><b></b><b></b></div>
-    </header>
+    <header class="brand" data-step="1"></header>
 
-    <div class="card" id="intro">
-      <h2>Tell us what you think, then spin to win! 🎁</h2>
-      <p class="muted">Answer a few quick questions. Every answer unlocks one spin of the Ko roti prize wheel.</p>
-    </div>
+    <section id="spinSec" class="center">
+      <h2 class="title-dark">Spin the wheel &amp; <span class="accent">win a gift!</span></h2>
+      <p class="muted" style="margin:0">One spin per person. Good luck! 🍀</p>
+      <div class="wheel-box">
+        <div class="pointer"></div>
+        <canvas id="wheel" width="800" height="800"></canvas>
+        <div class="hub"><img src="/img/koroti-logo.png" alt="Ko roti" /></div>
+      </div>
+      <button class="btn" id="spinBtn" style="max-width:400px;margin-top:30px">SPIN NOW</button>
+      <div class="err" id="spinErr"></div>
+    </section>
 
-    <form class="card" id="survey" novalidate>
-      <div id="questions"><p class="muted">Loading…</p></div>
-      <label class="field" for="comment">Anything else you'd like to tell us? (optional)</label>
-      <textarea id="comment" rows="3" maxlength="500" placeholder="Your favourite kottu, ideas, feedback…"></textarea>
-      <div class="err" id="err"></div>
-      <button class="btn" type="submit" id="go">Submit &amp; Spin the Wheel →</button>
-    </form>
+    <section id="winSec" class="hidden">
+      <div class="card win">
+        <div class="muted">🎉 Congratulations! You won</div>
+        <div class="prize" id="prizeLabel"></div>
+        <div class="muted" id="prizeDesc"></div>
+        <p style="margin:16px 0 0">Answer <b>5 quick questions</b> to unlock your gift.</p>
+        <a class="btn" href="/survey" style="text-decoration:none">Unlock my gift →</a>
+      </div>
+    </section>
 
     <div class="card center hidden" id="closed">
       <h2>The campaign is paused</h2>
-      <p class="muted">Please check back soon. Thank you for visiting Ko roti!</p>
+      <p class="muted" style="margin:0">Please check back soon. Thank you for visiting Ko roti!</p>
     </div>
 
-    <footer>© Ko roti · Your answers help us serve you better.</footer>
+    <footer>© Ko roti · Gifts subject to availability. One gift per mobile number.</footer>
   </div>
 
   <script src="/common.js"></script>
   <script>
-    const scale = [
-      ['😠', 'Strongly disagree'], ['🙁', 'Disagree'], ['😐', 'Neutral'], ['🙂', 'Agree'], ['😍', 'Strongly agree'],
-    ];
-    let questions = [];
+    const canvas = document.getElementById('wheel');
+    const ctx = canvas.getContext('2d');
+    let prizes = [];
 
-    api('/api/config').then((cfg) => {
-      if (cfg.state === 'spun' || cfg.state === 'surveyed') return (location.href = '/spin');
-      if (cfg.state === 'claimed') return (location.href = '/spin');
-      if (!cfg.campaignOpen) {
-        document.getElementById('survey').classList.add('hidden');
-        document.getElementById('intro').classList.add('hidden');
-        document.getElementById('closed').classList.remove('hidden');
-        return;
+    function lum(hex) {
+      const n = parseInt(hex.slice(1), 16);
+      return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+    }
+    function shade(hex, pct) {
+      const n = parseInt(hex.slice(1), 16);
+      const f = (c) => Math.max(0, Math.min(255, Math.round(pct > 0 ? c + (255 - c) * pct / 100 : c * (1 + pct / 100))));
+      return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+    }
+    function drawWheel() {
+      const n = prizes.length, R = 400, seg = (Math.PI * 2) / n;
+      ctx.clearRect(0, 0, 800, 800);
+      prizes.forEach((p, i) => {
+        const a0 = -Math.PI / 2 + i * seg, a1 = a0 + seg;
+        ctx.beginPath(); ctx.moveTo(R, R); ctx.arc(R, R, R - 2, a0, a1); ctx.closePath();
+        const g = ctx.createRadialGradient(R, R, 60, R, R, R);
+        g.addColorStop(0, shade(p.color, 18)); g.addColorStop(1, shade(p.color, -8));
+        ctx.fillStyle = g; ctx.fill();
+        ctx.strokeStyle = '#c9a73a'; ctx.lineWidth = 6; ctx.stroke();
+        ctx.save();
+        ctx.translate(R, R); ctx.rotate(a0 + seg / 2);
+        ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+        const light = lum(p.color) > 0.6;
+        ctx.fillStyle = light ? '#1b170f' : (lum(p.color) < 0.2 ? '#e6cf7e' : '#fff');
+        ctx.shadowColor = light ? 'transparent' : 'rgba(0,0,0,.45)'; ctx.shadowBlur = 6;
+        const words = p.label.split(' ');
+        const lines = p.label.length > 10 && words.length > 1
+          ? [words.slice(0, Math.ceil(words.length / 2)).join(' '), words.slice(Math.ceil(words.length / 2)).join(' ')] : [p.label];
+        let size = 46; ctx.font = `800 ${size}px Poppins, system-ui, sans-serif`;
+        while (Math.max(...lines.map((l) => ctx.measureText(l).width)) > 240 && size > 22) { size -= 2; ctx.font = `800 ${size}px Poppins, system-ui, sans-serif`; }
+        lines.forEach((l, k) => ctx.fillText(l, R - 44, (k - (lines.length - 1) / 2) * size * 1.05));
+        ctx.restore();
+      });
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(R + Math.cos(a) * (R - 16), R + Math.sin(a) * (R - 16), 7, 0, Math.PI * 2);
+        ctx.fillStyle = k % 2 ? '#fbf6e9' : '#e6cf7e'; ctx.shadowColor = '#e6cf7e'; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowBlur = 0;
       }
-      questions = cfg.questions;
-      document.getElementById('questions').innerHTML = questions.map((q, i) => `
-        <fieldset class="q" style="border:0;margin:0;padding-left:0;padding-right:0">
-          <legend class="q-title">${i + 1}. ${escapeHtml(q)}</legend>
-          <div class="likert">
-            ${scale.map(([e, t], v) => `
-              <label><input type="radio" name="q${i + 1}" value="${v + 1}" />
-                <span><em>${e}</em>${t}</span></label>`).join('')}
-          </div>
-        </fieldset>`).join('');
-    }).catch((e) => (document.getElementById('err').textContent = e.message));
-
-    function escapeHtml(s) {
-      return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
-    document.getElementById('survey').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const err = document.getElementById('err');
-      err.textContent = '';
-      const answers = {};
-      for (let i = 1; i <= questions.length; i++) {
-        const sel = document.querySelector(`input[name=q${i}]:checked`);
-        if (!sel) {
-          err.textContent = `Please answer question ${i}.`;
-          document.querySelector(`input[name=q${i}]`).closest('.q').scrollIntoView({ behavior: 'smooth', block: 'center' });
-          return;
-        }
-        answers['q' + i] = Number(sel.value);
+    function showWin(prize) {
+      document.getElementById('prizeLabel').textContent = prize.label;
+      document.getElementById('prizeDesc').textContent = prize.description || '';
+      document.getElementById('winSec').classList.remove('hidden');
+      document.getElementById('spinBtn').classList.add('hidden');
+      setTimeout(() => document.getElementById('winSec').scrollIntoView({ behavior: 'smooth' }), 100);
+    }
+    function rotateTo(slot, instant) {
+      const segDeg = 360 / prizes.length;
+      const jitter = (Math.random() - 0.5) * segDeg * 0.6;
+      const target = 360 * 7 + (360 - (slot * segDeg + segDeg / 2)) + jitter;
+      if (instant) canvas.style.transition = 'none';
+      canvas.style.transform = `rotate(${target}deg)`;
+    }
+
+    api('/api/config').then(async (cfg) => {
+      prizes = cfg.prizes;
+      drawWheel();
+      if (cfg.state === 'claimed') {
+        const r = await api('/api/claim', {});
+        if (r.code) location.href = '/voucher/' + r.code;
+        return;
       }
-      const btn = document.getElementById('go');
-      btn.disabled = true;
+      if (cfg.state === 'spun' || cfg.state === 'surveyed') {
+        const r = await api('/api/spin', {});
+        rotateTo(r.prize.slot, true);
+        showWin(r.prize);
+        return;
+      }
+      if (!cfg.campaignOpen) {
+        document.getElementById('spinSec').classList.add('hidden');
+        document.getElementById('closed').classList.remove('hidden');
+      }
+    }).catch((e) => (document.getElementById('spinErr').textContent = e.message));
+
+    document.getElementById('spinBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('spinBtn');
+      const err = document.getElementById('spinErr');
+      btn.disabled = true; err.textContent = '';
       try {
-        await api('/api/survey', { answers, comment: document.getElementById('comment').value });
-        location.href = '/spin';
-      } catch (ex) {
-        err.textContent = ex.message;
-        btn.disabled = false;
+        const r = await api('/api/spin', {});
+        rotateTo(r.prize.slot, false);
+        setTimeout(() => { confetti(); showWin(r.prize); }, 5700);
+      } catch (e) {
+        err.textContent = e.message; btn.disabled = false;
       }
     });
   </script>

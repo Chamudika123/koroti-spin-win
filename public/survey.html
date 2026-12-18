@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0e0c08" />
+  <title>Unlock your gift – Ko roti</title>
+  <link rel="icon" href="/img/koroti-logo.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="brand" data-step="2"></header>
+
+    <div class="card win" id="prizeCard">
+      <div class="muted">Your gift</div>
+      <div class="prize" id="prizeLabel" style="font-size:32px">…</div>
+      <div class="muted">Answer the questions below and enter your details to claim it.</div>
+    </div>
+
+    <form class="card" id="survey" novalidate>
+      <h2>Tell us what you think</h2>
+      <div id="questions"><p class="muted">Loading…</p></div>
+      <label class="field" for="comment">Anything else you'd like to tell us? (optional)</label>
+      <textarea id="comment" rows="2" maxlength="500" placeholder="Your favourite kottu, ideas, feedback…"></textarea>
+
+      <hr style="border:0;border-top:1px solid var(--line);margin:22px 0 6px" />
+      <h2 style="margin-top:14px">Claim your gift 🎁</h2>
+      <p class="muted" style="margin-top:0">We'll also send you a special treat on your birthday! 🎂</p>
+      <label class="field" for="name">Name (optional)</label>
+      <input type="text" id="name" autocomplete="name" maxlength="80" placeholder="Your name" />
+      <label class="field" for="phone">Mobile number *</label>
+      <input type="tel" id="phone" autocomplete="tel" inputmode="tel" placeholder="07X XXX XXXX" />
+      <label class="field" for="birthday">Birthday *</label>
+      <input type="date" id="birthday" />
+      <label class="check"><input type="checkbox" id="consent" /> <span>I agree that Ko roti may store my mobile number and birthday to issue this gift. One gift per mobile number. *</span></label>
+      <label class="check"><input type="checkbox" id="marketing" checked /> <span>Send me birthday treats, offers and news from Ko roti by SMS.</span></label>
+      <div class="err" id="err"></div>
+      <button class="btn" type="submit" id="go">Claim my gift →</button>
+    </form>
+
+    <footer>© Ko roti · Your answers help us serve you better.</footer>
+  </div>
+
+  <script src="/common.js"></script>
+  <script>
+    const scale = [['😠', 'Strongly disagree'], ['🙁', 'Disagree'], ['😐', 'Neutral'], ['🙂', 'Agree'], ['😍', 'Strongly agree']];
+    let questions = [];
+
+    api('/api/config').then(async (cfg) => {
+      if (cfg.state === 'new') return (location.href = '/');
+      if (cfg.state === 'claimed') {
+        const r = await api('/api/claim', {});
+        if (r.code) location.href = '/voucher/' + r.code;
+        return;
+      }
+      const won = await api('/api/spin', {});
+      document.getElementById('prizeLabel').textContent = won.prize.label;
+      questions = cfg.questions;
+      document.getElementById('questions').innerHTML = questions.map((q, i) => `
+        <fieldset class="q" style="border:0;margin:0;padding-left:0;padding-right:0">
+          <legend class="q-title">${i + 1}. ${escapeHtml(q)}</legend>
+          <div class="likert">
+            ${scale.map(([e, t], v) => `<label><input type="radio" name="q${i + 1}" value="${v + 1}" /><span><em>${e}</em>${t}</span></label>`).join('')}
+          </div>
+        </fieldset>`).join('');
+    }).catch((e) => (document.getElementById('err').textContent = e.message));
+
+    document.getElementById('survey').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = document.getElementById('err');
+      err.textContent = '';
+      const answers = {};
+      for (let i = 1; i <= questions.length; i++) {
+        const sel = document.querySelector(`input[name=q${i}]:checked`);
+        if (!sel) {
+          err.textContent = `Please answer question ${i}.`;
+          document.querySelector(`input[name=q${i}]`).closest('.q').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        answers['q' + i] = Number(sel.value);
+      }
+      const body = {
+        name: document.getElementById('name').value,
+        phone: document.getElementById('phone').value,
+        birthday: document.getElementById('birthday').value,
+        consent: document.getElementById('consent').checked,
+        marketing: document.getElementById('marketing').checked,
+      };
+      if (!body.phone) return (err.textContent = 'Please enter your mobile number.');
+      if (!body.birthday) return (err.textContent = 'Please enter your birthday.');
+      if (!body.consent) return (err.textContent = 'Please tick the agreement box to claim your gift.');
+      const btn = document.getElementById('go');
+      btn.disabled = true;
+      try {
+        await api('/api/survey', { answers, comment: document.getElementById('comment').value });
+        const r = await api('/api/claim', body);
+        location.href = '/voucher/' + r.code;
+      } catch (ex) {
+        err.textContent = ex.message;
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

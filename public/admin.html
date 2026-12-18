@@ -5,19 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />
   <title>Ko roti Admin</title>
+  <link rel="icon" href="/img/koroti-logo.png" />
   <link rel="stylesheet" href="/styles.css" />
   <style>
     .wrap { max-width: 1100px; }
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
-    .tabs button { background: var(--card); border: 1px solid var(--line); color: var(--text); padding: 10px 16px; border-radius: 12px; cursor: pointer; font: inherit; font-weight: 600; }
-    .tabs button.on { background: linear-gradient(90deg, var(--brand), var(--brand2)); color: #1a1205; border-color: transparent; }
+    .tabs button { background: rgba(251,246,233,.06); border: 1px solid var(--line-dark); color: var(--text); padding: 10px 16px; border-radius: 12px; cursor: pointer; font: inherit; font-weight: 600; }
+    .tabs button.on { background: linear-gradient(180deg, var(--gold3), var(--gold2)); color: #1b170f; border-color: transparent; }
     .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-    .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+    .kpi { background: var(--cream); color: var(--ink); border: 1px solid rgba(201,167,58,.35); border-radius: 14px; padding: 16px; }
+    .kpi b { color: var(--gold); }
     .kpi b { display: block; font-size: 30px; }
-    .kpi span { color: var(--muted); font-size: 13px; }
+    .kpi span { color: var(--ink-muted); font-size: 13px; }
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-    th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+    th { color: var(--ink-muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
     .tbl { overflow-x: auto; }
     td input[type=text], td input[type=number] { padding: 8px 10px; font-size: 14px; }
     td input[type=color] { width: 42px; height: 36px; border: 0; background: none; padding: 0; cursor: pointer; }
@@ -36,7 +38,7 @@
 <body>
   <div class="wrap">
     <header class="brand" style="text-align:left;display:flex;justify-content:space-between;align-items:center">
-      <div><div class="logo" style="font-size:32px"><span>Ko roti</span></div><div class="tag">Spin &amp; Win admin</div></div>
+      <div style="display:flex;align-items:center;gap:14px"><div class="logo-badge" style="padding:6px 14px"><img src="/img/koroti-logo.png" alt="Ko roti" style="height:40px" /></div><div class="tag" style="margin:0">Spin &amp; Win admin</div></div>
       <button class="btn ghost sm hidden" id="logout">Log out</button>
     </header>
 
@@ -64,7 +66,7 @@
         <div class="kpis" id="kpis"></div>
         <div class="card" style="margin-top:16px">
           <div class="row" style="justify-content:space-between"><h3 style="flex:0 0 auto">Campaign status</h3>
-            <label class="switch" style="flex:0 0 auto"><input type="checkbox" id="openToggle" style="width:20px;height:20px;accent-color:var(--brand)" /> <span id="openLabel">Open</span></label>
+            <label class="switch" style="flex:0 0 auto"><input type="checkbox" id="openToggle" style="width:20px;height:20px;accent-color:var(--gold)" /> <span id="openLabel">Open</span></label>
           </div>
           <p class="muted" style="margin:0">When closed, customers can't do the survey or spin. Already-issued vouchers still work.</p>
         </div>
@@ -194,7 +196,7 @@
           <td style="width:90px"><input type="number" data-k="probability" value="${g.probability}" min="0" max="100" step="0.1" /></td>
           <td style="width:100px"><input type="number" data-k="stock" value="${g.stock ?? ''}" min="0" placeholder="∞" /></td>
           <td style="width:90px"><input type="number" data-k="valid_days" value="${g.valid_days}" min="1" /></td>
-          <td><input type="checkbox" data-k="active" ${g.active ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--brand)" /></td>
+          <td><input type="checkbox" data-k="active" ${g.active ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--gold)" /></td>
           <td>${g.issued} / ${g.redeemed}</td>
         </tr>`).join('');
       $('giftRows').querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => {

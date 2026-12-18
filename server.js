@@ -62,15 +62,18 @@ db.exec(`
   );
 `);
 
+// Ko roti brand palette for the wheel (gold, black, cream, latte)
+const BRAND_COLORS = ['#c9a73a', '#1b170f', '#f2e8cf', '#9a7b0a', '#b99c74', '#2e2718'];
+const OLD_DEFAULT_COLORS = ['#f97316', '#0ea5e9', '#a855f7', '#22c55e', '#ef4444', '#eab308'];
 // Seed default prizes and questions on first run
 if (db.prepare('SELECT COUNT(*) c FROM prizes').get().c === 0) {
   const seed = [
-    ['15% OFF', 'Get 15% off your next Ko roti order', 30, null, '#f97316'],
-    ['FREE Drink', 'A free soft drink with any kottu', 25, null, '#0ea5e9'],
-    ['20% OFF', 'Get 20% off your next Ko roti order', 20, null, '#a855f7'],
-    ['Free Egg Topping', 'Add an extra egg on us', 15, null, '#22c55e'],
-    ['35% OFF', 'Get 35% off your next Ko roti order', 8, 100, '#ef4444'],
-    ['FREE Kottu', 'One regular kottu on the house', 2, 20, '#eab308'],
+    ['15% OFF', 'Get 15% off your next Ko roti order', 30, null, BRAND_COLORS[0]],
+    ['FREE Drink', 'A free soft drink with any kottu', 25, null, BRAND_COLORS[1]],
+    ['20% OFF', 'Get 20% off your next Ko roti order', 20, null, BRAND_COLORS[2]],
+    ['Free Egg Topping', 'Add an extra egg on us', 15, null, BRAND_COLORS[3]],
+    ['35% OFF', 'Get 35% off your next Ko roti order', 8, 100, BRAND_COLORS[4]],
+    ['FREE Kottu', 'One regular kottu on the house', 2, 20, BRAND_COLORS[5]],
   ];
   const ins = db.prepare('INSERT INTO prizes (slot,label,description,probability,stock,color) VALUES (?,?,?,?,?,?)');
   seed.forEach((p, i) => ins.run(i, ...p));
@@ -90,6 +93,12 @@ const setSetting = (k, v) =>
   db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, JSON.stringify(v));
 if (getSetting('questions') === undefined) setSetting('questions', DEFAULT_QUESTIONS);
 if (getSetting('campaign_open') === undefined) setSetting('campaign_open', true);
+// One-time move from the first colour set to the Ko roti brand colours (only slots still on the old defaults)
+if (!getSetting('brand_colors_v2', false)) {
+  const up = db.prepare('UPDATE prizes SET color=? WHERE slot=? AND lower(color)=?');
+  OLD_DEFAULT_COLORS.forEach((c, i) => up.run(BRAND_COLORS[i], i, c));
+  setSetting('brand_colors_v2', true);
+}
 
 // ---------- Helpers ----------
 const app = express();
@@ -154,7 +163,8 @@ app.get('/api/config', (req, res) => {
     campaignOpen: getSetting('campaign_open', true),
     questions: getSetting('questions', DEFAULT_QUESTIONS),
     prizes,
-    state: !s ? 'new' : s.customer_id ? 'claimed' : s.prize_id ? 'spun' : s.survey_answers ? 'surveyed' : 'new',
+    // Flow: spin -> survey -> claim
+    state: !s ? 'new' : s.customer_id ? 'claimed' : s.prize_id && s.survey_answers ? 'surveyed' : s.prize_id ? 'spun' : 'new',
   });
 });
 
@@ -168,20 +178,17 @@ app.post('/api/survey', (req, res) => {
     answers['q' + (i + 1)] = v;
   }
   const comment = String(req.body.comment || '').slice(0, 500);
-  let s = getSession(req);
-  if (s && s.prize_id) return res.json({ ok: true }); // already spun; keep their result
-  const token = s ? s.token : crypto.randomBytes(24).toString('hex');
-  db.prepare(`INSERT INTO sessions(token,survey_answers,survey_comment) VALUES(?,?,?)
-              ON CONFLICT(token) DO UPDATE SET survey_answers=excluded.survey_answers, survey_comment=excluded.survey_comment`)
-    .run(token, JSON.stringify({ questions: qs, answers }), comment);
-  setCookie(res, 'kr_session', token, 60 * 60 * 24 * 30);
+  const s = getSession(req);
+  if (!s || !s.prize_id) return res.status(400).json({ error: 'Please spin the wheel first.' });
+  if (s.customer_id) return res.json({ ok: true }); // already claimed
+  db.prepare('UPDATE sessions SET survey_answers=?, survey_comment=? WHERE token=?')
+    .run(JSON.stringify({ questions: qs, answers }), comment, s.token);
   res.json({ ok: true });
 });
 
 app.post('/api/spin', (req, res) => {
-  const s = getSession(req);
-  if (!s || !s.survey_answers) return res.status(400).json({ error: 'Please complete the survey first.' });
-  if (s.prize_id) {
+  let s = getSession(req);
+  if (s && s.prize_id) {
     // One spin per visitor: return the prize they already won
     const p = db.prepare('SELECT slot,label,description FROM prizes WHERE id=?').get(s.prize_id);
     return res.json({ prize: p, repeat: true, claimed: !!s.customer_id });
@@ -189,13 +196,17 @@ app.post('/api/spin', (req, res) => {
   if (!getSetting('campaign_open', true)) return res.status(403).json({ error: 'The campaign is closed right now.' });
   const p = pickPrize();
   if (!p) return res.status(503).json({ error: 'All gifts have been given away. Thank you!' });
-  db.prepare("UPDATE sessions SET prize_id=?, spun_at=datetime('now') WHERE token=?").run(p.id, s.token);
+  const token = s ? s.token : crypto.randomBytes(24).toString('hex');
+  db.prepare(`INSERT INTO sessions(token,prize_id,spun_at) VALUES(?,?,datetime('now'))
+              ON CONFLICT(token) DO UPDATE SET prize_id=excluded.prize_id, spun_at=excluded.spun_at`).run(token, p.id);
+  setCookie(res, 'kr_session', token, 60 * 60 * 24 * 30);
   res.json({ prize: { slot: p.slot, label: p.label, description: p.description } });
 });
 
 app.post('/api/claim', (req, res) => {
   const s = getSession(req);
   if (!s || !s.prize_id) return res.status(400).json({ error: 'Spin the wheel first.' });
+  if (!s.customer_id && !s.survey_answers) return res.status(400).json({ error: 'Please answer the questions first.' });
   if (s.customer_id) {
     const v = db.prepare('SELECT code FROM vouchers WHERE customer_id=? ORDER BY id DESC').get(s.customer_id);
     return res.json({ code: v && v.code });
@@ -370,6 +381,7 @@ app.post('/api/admin/redeem', requireAdmin, (req, res) => {
 
 // ---------- Pages ----------
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+app.get('/spin', (req, res) => res.redirect(302, '/')); // old link: wheel is now the first page
 app.get('/voucher/:code', (req, res) => res.sendFile(path.join(__dirname, 'public', 'voucher.html')));
 
 app.listen(PORT, () => console.log(`Ko roti Spin & Win running on http://localhost:${PORT}`));

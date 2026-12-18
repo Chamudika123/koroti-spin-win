@@ -2,13 +2,13 @@
 
 A mobile-first campaign site for collecting customer mobile numbers and birthdays.
 
-## Pages
-| Page | URL | What it does |
+## Pages (customer flow)
+| Step | URL | What it does |
 |---|---|---|
-| 1. Questionnaire | `/` | 5-point Likert survey (questions editable in admin) |
-| 2. Spin the wheel | `/spin` | 6-gift wheel. After winning, customer enters mobile number + birthday to claim |
-| 3. Voucher | `/voucher/KR-XXXXXX` | The customer's voucher code to show at the counter |
-| 4. Admin | `/admin` | Password-protected dashboard (see below) |
+| 1. Spin the wheel | `/` | 6-gift wheel in Ko roti brand colours |
+| 2. Questionnaire + claim | `/survey` | 5-point Likert survey, then mobile number + birthday to claim the gift |
+| 3. Voucher | `/voucher/KR-XXXXXX` | Black & gold coupon with the code to show at the counter |
+| Admin | `/admin` | Password-protected dashboard (see below) |
 
 ## Admin panel (`/admin`)
 - **Dashboard** – surveys, spins, customers captured, conversion, redeemed vouchers, birthdays this month, survey averages. Open/close the campaign.
