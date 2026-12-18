@@ -112,12 +112,23 @@ if (getSetting('sms_on_claim') === undefined) setSetting('sms_on_claim', true);
 
 const DEFAULT_PARTNER = {
   name: 'Great Wall Restaurant',
-  address: '3 Edward Lane, Colombo 03',
   phone: '+94 112 767 767',
   email: 'contact@greatwall.lk',
   web: 'www.greatwall.lk',
+  // One branch per line: Name | Address | Phone
+  branches: [
+    'Colombo 7 | 117/1 Dharmapala Mawatha, Colombo 7 | 0112 441 162',
+    'Kalubowila | Dehiwala-Mount Lavinia | 0112 764 081',
+    'Pelawatte | Battaramulla | 0112 785 510',
+  ].join('\n'),
+  ubereats: 'Ordering on Uber Eats? Order from Great Wall Restaurant and add your voucher code in the order note to get your gift.',
 };
-if (getSetting('partner') === undefined) setSetting('partner', DEFAULT_PARTNER);
+// v2: Colombo 7 main branch + other branches + Uber Eats (replaces the first, wrong address)
+if (!getSetting('partner_v2', false)) {
+  setSetting('partner', DEFAULT_PARTNER);
+  setSetting('partner_v2', true);
+}
+try { db.exec('ALTER TABLE vouchers ADD COLUMN redeemed_via TEXT'); } catch (e) { /* already there */ }
 
 // Wipe all customer/test data (keeps gifts, questions and settings). Backs up the DB file first.
 function resetCustomerData(reason) {
@@ -436,7 +447,7 @@ app.get('/api/admin/stats', requireAdmin, (req, res) => {
 });
 
 const customerQuery = `SELECT c.id, c.name, c.phone, c.birthday, c.marketing_consent, c.created_at,
-                       v.code, v.prize_label, v.expires_at, v.redeemed_at
+                       v.code, v.prize_label, v.expires_at, v.redeemed_at, v.redeemed_via
                        FROM customers c LEFT JOIN vouchers v ON v.customer_id=c.id`;
 app.get('/api/admin/customers', requireAdmin, (req, res) => {
   const q = String(req.query.q || '').trim();
@@ -456,8 +467,8 @@ app.get('/api/admin/customers.csv', requireAdmin, (req, res) => {
     if (/^[=+\-@]/.test(s) && !/^\+\d+$/.test(s)) s = "'" + s; // guard against spreadsheet formula injection
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const head = ['Name', 'Phone', 'Birthday', 'Marketing consent', 'Signed up', 'Voucher', 'Gift', 'Expires', 'Redeemed'];
-  const lines = rows.map((r) => [r.name, r.phone, r.birthday, r.marketing_consent ? 'yes' : 'no', r.created_at, r.code, r.prize_label, r.expires_at, r.redeemed_at].map(esc).join(','));
+  const head = ['Name', 'Phone', 'Birthday', 'Marketing consent', 'Signed up', 'Voucher', 'Gift', 'Expires', 'Collected', 'Collected via'];
+  const lines = rows.map((r) => [r.name, r.phone, r.birthday, r.marketing_consent ? 'yes' : 'no', r.created_at, r.code, r.prize_label, r.expires_at, r.redeemed_at, r.redeemed_via].map(esc).join(','));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="koroti-customers.csv"');
   res.send('\uFEFF' + [head.join(','), ...lines].join('\n'));
@@ -469,14 +480,15 @@ app.post('/api/admin/redeem', requireAdmin, (req, res) => {
   if (!v) return res.status(404).json({ error: 'Voucher not found' });
   if (v.redeemed_at) return res.status(409).json({ error: `Already redeemed on ${v.redeemed_at}` });
   if (v.expires_at < new Date().toISOString().slice(0, 10)) return res.status(410).json({ error: `Expired on ${v.expires_at}` });
-  db.prepare("UPDATE vouchers SET redeemed_at=datetime('now') WHERE id=?").run(v.id);
+  const via = req.body.via === 'ubereats' ? 'ubereats' : 'outlet';
+  db.prepare("UPDATE vouchers SET redeemed_at=datetime('now'), redeemed_via=? WHERE id=?").run(via, v.id);
   res.json({ ok: true, prize: v.prize_label });
 });
 
 app.get('/api/admin/partner', requireAdmin, (req, res) => res.json(getSetting('partner', DEFAULT_PARTNER)));
 app.put('/api/admin/partner', requireAdmin, (req, res) => {
   const p = {};
-  for (const k of Object.keys(DEFAULT_PARTNER)) p[k] = String(req.body[k] || '').trim().slice(0, 120);
+  for (const k of Object.keys(DEFAULT_PARTNER)) p[k] = String(req.body[k] || '').trim().slice(0, k === 'branches' ? 1000 : 300);
   setSetting('partner', p);
   res.json({ ok: true });
 });
@@ -488,7 +500,7 @@ app.post('/api/admin/reset', requireAdmin, (req, res) => {
 app.get('/vendor/jsQR.js', (req, res) => res.sendFile(require.resolve('jsqr/dist/jsQR.js')));
 
 app.get('/api/admin/voucher/:code', requireAdmin, (req, res) => {
-  const v = db.prepare(`SELECT v.code, v.prize_label, v.issued_at, v.expires_at, v.redeemed_at, c.name, c.phone
+  const v = db.prepare(`SELECT v.code, v.prize_label, v.issued_at, v.expires_at, v.redeemed_at, v.redeemed_via, c.name, c.phone
                         FROM vouchers v JOIN customers c ON c.id=v.customer_id WHERE v.code=?`).get(String(req.params.code).trim().toUpperCase());
   if (!v) return res.status(404).json({ error: 'Voucher not found' });
   res.json(v);

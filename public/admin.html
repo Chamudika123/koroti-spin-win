@@ -356,7 +356,7 @@
       $('custRows').innerHTML = rows.map((r) => `<tr>
         <td>${esc(r.name) || '<span class="muted">–</span>'}</td><td>${esc(r.phone)}</td><td>${esc(r.birthday)}</td>
         <td>${r.marketing_consent ? '✓' : '–'}</td><td>${esc(r.prize_label)}</td><td style="font-family:monospace">${esc(r.code)}</td>
-        <td>${r.redeemed_at ? '<span class="badge green">Collected ✓</span>' : r.expires_at < today ? '<span class="badge red">Expired</span>' : '<span class="badge">Not collected</span>'}</td>
+        <td>${r.redeemed_at ? `<span class="badge green">Collected ✓${r.redeemed_via === 'ubereats' ? ' · Uber Eats' : ''}</span>` : r.expires_at < today ? '<span class="badge red">Expired</span>' : '<span class="badge">Not collected</span>'}</td>
         <td>${esc(r.created_at.slice(0, 10))}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No customers yet.</td></tr>';
     }
 
@@ -373,21 +373,22 @@
         const who = `${esc(v.name || 'No name')} · ${esc(v.phone)} · <span style="font-family:monospace">${esc(v.code)}</span>`;
         if (v.redeemed_at) {
           $('vinfo').innerHTML = `<div class="result no"><div class="big">❌ ALREADY COLLECTED</div><div class="gift">${esc(v.prize_label)}</div>
-            <div>This QR was already scanned on <b>${esc(new Date(v.redeemed_at.replace(' ', 'T') + 'Z').toLocaleString())}</b>. Do not give the gift again.</div><div style="margin-top:8px;opacity:.9">${who}</div></div>`;
+            <div>This QR was already scanned on <b>${esc(new Date(v.redeemed_at.replace(' ', 'T') + 'Z').toLocaleString())}</b>${v.redeemed_via === 'ubereats' ? ' (via Uber Eats)' : v.redeemed_via === 'outlet' ? ' (at outlet)' : ''}. Do not give the gift again.</div><div style="margin-top:8px;opacity:.9">${who}</div></div>`;
         } else if (v.expires_at < today) {
           $('vinfo').innerHTML = `<div class="result warn"><div class="big">⚠️ EXPIRED</div><div class="gift">${esc(v.prize_label)}</div>
             <div>Expired on ${esc(v.expires_at)}.</div><div style="margin-top:8px;opacity:.9">${who}</div></div>`;
         } else {
           $('vinfo').innerHTML = `<div class="result ok"><div class="big">✅ NOT COLLECTED YET</div><div class="gift">${esc(v.prize_label)}</div>
             <div style="opacity:.9">${who}<br/>Valid until ${esc(v.expires_at)}</div>
-            <button class="btn" id="giveBtn">Give gift &amp; mark as collected</button></div>`;
-          $('giveBtn').onclick = async () => {
+            <button class="btn" data-via="outlet">🏪 Collected at outlet</button>
+            <button class="btn" data-via="ubereats" style="margin-top:10px">🛵 Redeemed via Uber Eats</button></div>`;
+          $('vinfo').querySelectorAll('[data-via]').forEach((btn) => btn.onclick = async () => {
             try {
-              const r = await api('/api/admin/redeem', { code: v.code });
+              const r = await api('/api/admin/redeem', { code: v.code, via: btn.dataset.via });
               $('vinfo').innerHTML = `<div class="result ok"><div class="big">🎁 DONE</div><div class="gift">${esc(r.prize)}</div><div>Marked as collected. Give the customer their gift.</div></div>`;
               loadStats();
             } catch (ex) { $('scanErr').textContent = ex.message; }
-          };
+          });
         }
         $('vinfo').scrollIntoView({ behavior: 'smooth', block: 'center' });
       } catch (ex) {
@@ -483,11 +484,14 @@
       catch (e) { $('qMsg').textContent = e.message; }
     };
 
-    const partnerLabels = { name: 'Restaurant name', address: 'Location', phone: 'Contact number', email: 'Email', web: 'Web address' };
+    const partnerLabels = { name: 'Restaurant name', phone: 'Hotline', email: 'Email', web: 'Web address',
+      branches: 'Branches (one per line: Name | Address | Phone)', ubereats: 'Uber Eats instructions (leave empty to hide)' };
     async function loadPartner() {
       const p = await api('/api/admin/partner');
       $('partnerFields').innerHTML = Object.entries(partnerLabels).map(([k, l]) =>
-        `<label class="field" for="p_${k}">${l}</label><input type="text" id="p_${k}" value="${esc(p[k])}" maxlength="120" />`).join('');
+        `<label class="field" for="p_${k}">${l}</label>` + (k === 'branches' || k === 'ubereats'
+          ? `<textarea id="p_${k}" rows="${k === 'branches' ? 4 : 2}">${esc(p[k])}</textarea>`
+          : `<input type="text" id="p_${k}" value="${esc(p[k])}" maxlength="300" />`)).join('');
     }
     $('savePartner').onclick = async () => {
       $('partnerMsg').textContent = '';

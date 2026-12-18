@@ -20,15 +20,16 @@
     <p class="muted center" style="font-size:14px;margin-top:18px">📸 Take a screenshot of this coupon. At the Ko roti counter, staff scan the QR code to redeem your gift.</p>
 
     <div class="card center">
-      <h3>See you at the Drone Show! 🚁✨</h3>
-      <p class="muted" style="margin:0">Watch out for a birthday surprise from Ko roti.</p>
+      <h3>Enjoy the Drone Show! 🚁✨</h3>
+      <p class="muted" style="margin:0">Look up and enjoy the lights tonight. And watch out for a birthday surprise from Ko roti! 🎂</p>
     </div>
 
     <div class="partner hidden" id="partner">
       <div class="partner-logo"><img src="/img/greatwall-logo.png" alt="Great Wall Restaurant" /></div>
       <div class="partner-info">
-        <div class="partner-name" id="pName"></div>
-        <div id="pAddr"></div>
+        <div class="partner-name">Redeem at <span id="pName"></span></div>
+        <div class="branches" id="pBranches"></div>
+        <div class="uber hidden" id="pUber"><span class="uber-tag">🛵 Uber Eats</span><span id="pUberText"></span></div>
         <a id="pWeb" target="_blank" rel="noopener"></a>
       </div>
       <div class="partner-strip">
@@ -55,9 +56,13 @@
         ${status}
         <div class="desc" style="margin-top:10px;font-size:14px">Valid until <b style="color:#fff">${escapeHtml(v.expires_at)}</b></div>`;
       const p = v.partner || {};
-      if (p.name || p.phone || p.address) {
+      if (p.name || p.phone || p.branches) {
         document.getElementById('pName').textContent = p.name || '';
-        document.getElementById('pAddr').textContent = p.address ? '📍 ' + p.address : '';
+        document.getElementById('pBranches').innerHTML = String(p.branches || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+          const [n, a, t] = l.split('|').map((x) => (x || '').trim());
+          return `<div class="branch"><b>📍 ${escapeHtml(n)}</b>${a ? `<span>${escapeHtml(a)}</span>` : ''}${t ? `<a href="tel:${escapeHtml(t.replace(/[^+\d]/g, ''))}">📞 ${escapeHtml(t)}</a>` : ''}</div>`;
+        }).join('');
+        if (p.ubereats) { document.getElementById('pUberText').textContent = p.ubereats; document.getElementById('pUber').classList.remove('hidden'); }
         const web = document.getElementById('pWeb');
         if (p.web) { web.textContent = '🌐 ' + p.web; web.href = /^https?:/.test(p.web) ? p.web : 'https://' + p.web; } else web.remove();
         const ph = document.getElementById('pPhone');
